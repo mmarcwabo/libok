@@ -10,11 +10,14 @@ use Libok\Framework\Controllers\HealthController;
 use Libok\Framework\Core\Router;
 
 return static function (Router $router): void {
-    $register = static function (Router $r): void {
+    // No transaction here: readiness must still answer when the database is down.
+    $health = static function (Router $r): void {
         $r->get('/health/live', [HealthController::class, 'live']);
         $r->get('/health/ready', [HealthController::class, 'ready']);
+    };
 
-        $r->post('/auth/register', [AuthController::class, 'register']);
+    $register = static function (Router $r): void {
+        $r->post('/auth/register', [AuthController::class, 'register'], ['idempotency']);
         $r->post('/auth/login', [AuthController::class, 'login'], ['auth_ratelimit']);
         $r->post('/auth/refresh', [AuthController::class, 'refresh'], ['auth_ratelimit']);
         $r->post('/auth/logout', [AuthController::class, 'logout']);
@@ -32,13 +35,18 @@ return static function (Router $router): void {
 
         $tenant = ['auth', 'tenant'];
         $r->get('/items', [ItemController::class, 'index'], $tenant);
-        $r->post('/items', [ItemController::class, 'store'], $tenant);
+        $r->post('/items', [ItemController::class, 'store'], [...$tenant, 'idempotency']);
         $r->get('/items/{id}', [ItemController::class, 'show'], $tenant);
         $r->patch('/items/{id}', [ItemController::class, 'update'], $tenant);
         $r->delete('/items/{id}', [ItemController::class, 'destroy'], $tenant);
     };
 
-    $apiMiddleware = ['cors', 'security', 'json', 'idempotency', 'audit'];
-    $router->group('/api/v1', $apiMiddleware, $register);
-    $router->group('/api', $apiMiddleware, $register);
+    // 'audit' stays inside 'transaction', so a change and its audit entry are saved together.
+    // 'idempotency' goes last on a route: it needs the organization.
+    $healthMiddleware = ['cors', 'security', 'json'];
+    $apiMiddleware = [...$healthMiddleware, 'transaction', 'audit'];
+    foreach (['/api/v1', '/api'] as $prefix) {
+        $router->group($prefix, $healthMiddleware, $health);
+        $router->group($prefix, $apiMiddleware, $register);
+    }
 };

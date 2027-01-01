@@ -9,12 +9,16 @@ use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\IdempotencyKey;
 use Libok\Framework\Core\MiddlewareInterface;
 use Libok\Infrastructure\Services\JwtService;
+use Libok\Infrastructure\Tenancy\CrossOrganizationCase;
 use Libok\Infrastructure\Tenancy\TenantContext;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Replays stored responses for create-once POSTs that send an Idempotency-Key header.
+ *
+ * Runs inside the request transaction, after the organization is known: the key is saved with
+ * the change, and a failed request leaves no key, so a retry runs it again.
  */
 class IdempotencyMiddleware implements MiddlewareInterface
 {
@@ -56,13 +60,12 @@ class IdempotencyMiddleware implements MiddlewareInterface
             'sha256',
             strtoupper($request->getMethod()) . "\n" . $this->canonicalPath($request) . "\n" . $request->getContent()
         );
-        $organizationId = $this->tenantContext->getOrganizationId()
-            ?? trim((string) $request->headers->get('X-Organization', ''));
+        $organizationId = $this->tenantContext->getOrganizationId() ?? '';
         $actorId = $this->actorId($request);
         $now = new \DateTimeImmutable();
         $expiresAt = $now->modify('+' . self::TTL_SECONDS . ' seconds');
 
-        $record = $this->find($key, $organizationId, $actorId);
+        $record = $this->inScope(fn (): ?IdempotencyKey => $this->find($key, $organizationId, $actorId));
         if ($record !== null && !$record->isExpired($now)) {
             if ($record->getRequestHash() !== $hash) {
                 return $this->error(
@@ -90,20 +93,13 @@ class IdempotencyMiddleware implements MiddlewareInterface
             } else {
                 $record->restart($hash, $expiresAt);
             }
-            $this->entityManager->flush();
+            $this->inScope(fn () => $this->entityManager->flush());
         } catch (\Throwable $exception) {
             if (!$this->isUniqueViolation($exception)) {
                 throw $exception;
             }
-            $existing = $this->find($key, $organizationId, $actorId);
-            if (
-                $existing !== null
-                && $existing->getRequestHash() === $hash
-                && $existing->getStatus() === IdempotencyKey::STATUS_COMPLETED
-            ) {
-                return $this->replay($existing);
-            }
-
+            // Another request just used the key. This transaction is lost: the client retries
+            // and gets the stored response.
             return $this->error(
                 'A request with this Idempotency-Key is already in progress.',
                 409,
@@ -113,12 +109,26 @@ class IdempotencyMiddleware implements MiddlewareInterface
 
         $response = $next($request);
         $status = $response->getStatusCode();
-        if ($status >= 200 && $status < 500) {
+        if ($response->isSuccessful()) {
             $record->complete($status, (string) $response->getContent());
-            $this->entityManager->flush();
+            $this->inScope(fn () => $this->entityManager->flush());
         }
 
         return $response;
+    }
+
+    /**
+     * Keys used before an organization is known, at registration, belong to none.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private function inScope(callable $work): mixed
+    {
+        return $this->tenantContext->isResolved()
+            ? $work()
+            : $this->tenantContext->during(CrossOrganizationCase::ACCOUNT_EVENT, $work);
     }
 
     private function isProtectedPath(Request $request): bool

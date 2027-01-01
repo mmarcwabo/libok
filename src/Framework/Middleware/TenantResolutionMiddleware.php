@@ -10,6 +10,7 @@ use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipStatus;
 use Libok\Framework\Core\MiddlewareInterface;
+use Libok\Infrastructure\Tenancy\OrganizationScope;
 use Libok\Infrastructure\Tenancy\TenantContext;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,6 +20,7 @@ final class TenantResolutionMiddleware implements MiddlewareInterface
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly TenantContext $context,
+        private readonly OrganizationScope $scope,
     ) {
     }
 
@@ -59,9 +61,7 @@ final class TenantResolutionMiddleware implements MiddlewareInterface
         } else {
             $this->context->resolveForPlatformAdministrator($organization);
         }
-        $filters = $this->em->getFilters();
-        $filter = $filters->isEnabled('tenant') ? $filters->getFilter('tenant') : $filters->enable('tenant');
-        $filter->setParameter('organization_id', $organization->getId());
+        $this->scope->enableFilter($organization->getId());
         $request->attributes->set('tenant_id', $organization->getId());
         $request->attributes->set('tenant', $organization);
         $request->attributes->set('tenant_membership', $membership);

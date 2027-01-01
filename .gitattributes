@@ -1,0 +1,7 @@
+# Code style requires LF, also on Windows checkouts.
+*.php text eol=lf
+*.dist text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+bin/* text eol=lf

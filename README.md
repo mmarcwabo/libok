@@ -29,6 +29,8 @@ cp .env.example .env
 
 Set `DB_*`, `CORS_ORIGIN`, and `JWT_SECRET` (at least 32 random bytes) in `.env`. `JWT_ALGORITHM=HS384` needs 48 bytes and `HS512` needs 64. `STORAGE_PATH` defaults to `storage/` when empty.
 
+On PostgreSQL, create the two [database roles](#database-roles) first. Then:
+
 ```bash
 composer migrate
 composer test
@@ -53,6 +55,40 @@ php bin/libok worker --once
 
 API contract: [docs/openapi-v1.yaml](docs/openapi-v1.yaml). Sample tenant-owned resource: `GET/POST /api/v1/items`, `GET/PATCH/DELETE /api/v1/items/{id}` (send `X-Organization` after you join an organization).
 
+## Database roles
+
+On PostgreSQL the database itself refuses rows of another organization (row-level security). That only works if the application does not own the tables, so there are two roles:
+
+| Role | Settings | Used by | Rights |
+|---|---|---|---|
+| `libok_owner` | `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD` | `composer migrate`, `bin/doctrine` | Owns the tables |
+| `libok_app` | `DB_USER`, `DB_PASSWORD` | Web and worker | Reads and writes rows, within the policies |
+
+Create them once per database, as an administrator, before the first migration:
+
+```bash
+createdb libok
+psql -d libok -v owner=libok_owner -v app=libok_app -f database/roles.sql
+psql -d libok -c '\password libok_owner'
+psql -d libok -c '\password libok_app'
+```
+
+The migration stops if the application role is missing, is a superuser, or could bypass the policies. It also replaces older rights of that role on the tables. `/api/v1/health/ready` answers 503 if the role is unsafe.
+
+### Upgrading a database that holds data
+
+1. Back up, and stop the web server and workers.
+2. Run `database/roles.sql` as above. It hands the existing tables to the owner role. To keep your present role for the application, pass it as `app`; it must not be a superuser.
+3. Set the four variables and run `composer migrate`.
+
+Rows without an organization:
+
+- **Items**: the migration stops, changes nothing and tells you how many there are and how to find them. Give each one an organization or delete it, then run it again. It never guesses.
+- **Audit entries and outbox events**: kept. No organization can read them. The worker still publishes the events.
+- **Idempotency keys** saved with an organization name instead of its id: deleted. They expire after a day anyway.
+
+MySQL and SQLite have no row-level security: there, only the PHP filter separates organizations.
+
 ## Quality
 
 ```bash
@@ -62,11 +98,14 @@ composer cs
 composer schema-validate
 ```
 
-Tests use in-memory SQLite. To run them on PostgreSQL, create an empty database whose name ends with `_test` (the tests drop every table), then:
+Tests use in-memory SQLite. Isolation by the database is proven on PostgreSQL only. Create an empty database whose name ends with `_test` (the tests drop everything in it) and its two roles, then:
 
 ```bash
-DB_HOST=127.0.0.1 DB_NAME=libok_test DB_USER=libok DB_PASSWORD=libok composer test-pgsql
+DB_HOST=127.0.0.1 DB_NAME=libok_test DB_PASSWORD=... DB_MIGRATION_PASSWORD=... \
+DB_FIXTURE_USER=postgres DB_FIXTURE_PASSWORD=... composer test-pgsql
 ```
+
+`DB_FIXTURE_USER` is a superuser of the test server. It only prepares and inspects data: the application under test connects as `libok_app`.
 
 CI runs both on PHP 8.3, with PostgreSQL 16. `composer schema-validate-db` compares the mapping with a migrated database, and `composer audit --abandoned=report` checks for vulnerabilities.
 

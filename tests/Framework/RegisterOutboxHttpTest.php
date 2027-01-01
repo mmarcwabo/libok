@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\OutboxEvent;
 use Libok\Infrastructure\Queue\KernelWorker;
 use Libok\Infrastructure\Queue\OutboxPublisher;
+use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
+use Libok\Infrastructure\Tenancy\OrganizationScope;
+use Libok\Infrastructure\Tenancy\TenantContext;
 use Psr\Log\NullLogger;
 use Tests\Support\RecordingMailer;
 
@@ -46,7 +50,15 @@ final class RegisterOutboxHttpTest extends KernelTestCase
         ]);
 
         $mailer = new RecordingMailer();
-        $publisher = new OutboxPublisher($this->entityManager(), $mailer, new NullLogger());
+        $container = require dirname(__DIR__, 2) . '/config/services.php';
+        $publisher = new OutboxPublisher(
+            $container->get(EntityManagerInterface::class),
+            $mailer,
+            new NullLogger(),
+            $container->get(OrganizationScope::class),
+            $container->get(TenantContext::class),
+            $container->get(CrossOrganizationAccess::class),
+        );
         self::assertTrue($publisher->publishOne());
         self::assertCount(1, $mailer->welcome);
         self::assertSame('ada-worker@example.test', $mailer->welcome[0]['to']);

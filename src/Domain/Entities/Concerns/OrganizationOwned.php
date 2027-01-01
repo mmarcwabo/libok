@@ -9,7 +9,7 @@ use Doctrine\Persistence\Proxy;
 
 trait OrganizationOwned
 {
-    #[ORM\Column(name: 'organization_id', type: 'string', length: 36, nullable: true)]
+    #[ORM\Column(name: 'organization_id', type: 'string', length: 36)]
     private ?string $organizationId = null;
 
     public function getOrganizationId(): ?string

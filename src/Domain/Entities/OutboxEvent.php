@@ -69,7 +69,7 @@ class OutboxEvent
         $this->type = $type;
         $this->payload = $payload;
         $this->aggregateId = $aggregateId;
-        $this->organizationId = $organizationId;
+        $this->organizationId = $organizationId === '' ? null : $organizationId;
         $this->status = self::STATUS_PENDING;
         $this->attempts = 0;
         $this->maxAttempts = 5;

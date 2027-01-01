@@ -8,6 +8,7 @@ use Libok\Domain\Entities\User;
 use Libok\Domain\Repositories\UserRepositoryInterface;
 use Libok\Framework\Core\MiddlewareInterface;
 use Libok\Infrastructure\Services\JwtService;
+use Libok\Infrastructure\Tenancy\TenantContext;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -16,6 +17,7 @@ class AuthMiddleware implements MiddlewareInterface
     public function __construct(
         private readonly JwtService $jwtService,
         private readonly UserRepositoryInterface $userRepository,
+        private readonly TenantContext $tenantContext,
     ) {
     }
 
@@ -47,6 +49,7 @@ class AuthMiddleware implements MiddlewareInterface
             return $this->unauthorized('Account suspended or archived.');
         }
 
+        $this->tenantContext->identify($userId);
         $request->attributes->set('auth_user', $user);
         $request->attributes->set('auth_user_id', $userId);
         $request->attributes->set('auth_roles', $user->getRoleNames());

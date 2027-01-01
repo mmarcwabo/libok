@@ -76,3 +76,37 @@ No way to add back a removed person. No long-running runner. Rank checks take no
 
 **Follow-up**
 LB-03 (row-level security), then LB-04 (permissions).
+
+---
+
+### 2027-01-01 - Row-level security (LB-03) and organization in the audit log (LB-05)
+
+**Task**
+Make PostgreSQL itself refuse rows of another organization, even if PHP forgets a condition.
+
+**Components affected**
+Database roles and policies, tenant context, connection and entity manager, request transaction, audit, idempotency, outbox, queue and worker, readiness, tests, CI.
+
+**Behavior changed**
+See ADR-003, "Consequences". New sample table `item_notes`, without an API route.
+
+**Database**
+`Version20270102120000` and `database/roles.sql`. See "Database roles" in `README.md`.
+
+**Dependencies**
+None.
+
+**Tests**
+106 tests pass on SQLite. 154 pass on PostgreSQL 15, 48 of them new and connected with the application role. Each protection was removed in turn to confirm that a test fails.
+
+**Verifier**
+PASS WITH CONDITIONS. It read no row of another organization. It found seven problems, among them long request ids blocking writes, older table rights surviving the upgrade, and no audit entry for a refused check. All were fixed and tested, except the effect of deleting an account, which is documented. The verifier did not review the fixes.
+
+**Architecture**
+ADR-003
+
+**Known limitations**
+See "Limits" in `docs/KERNEL.md`. MySQL was not tested. PostgreSQL 16 runs in CI only.
+
+**Follow-up**
+LB-04 (permissions per organization), with invitations.

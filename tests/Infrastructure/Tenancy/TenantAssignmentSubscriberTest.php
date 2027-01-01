@@ -47,9 +47,8 @@ final class TenantAssignmentSubscriberTest extends KernelTestCase
 
     public function testFilterHidesRowsFromOtherOrganizations(): void
     {
-        $container = require dirname(__DIR__, 3) . '/config/services.php';
-        /** @var EntityManagerInterface $entityManager */
-        $entityManager = $container->get(EntityManagerInterface::class);
+        // Not the application role: this proves the PHP filter on its own.
+        $entityManager = $this->entityManager();
 
         $orgA = new Organization('Filter A', 'filter-a');
         $orgB = new Organization('Filter B', 'filter-b');

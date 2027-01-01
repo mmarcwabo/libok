@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Libok\Infrastructure\Queue;
 
 use Libok\Application\Contracts\JobQueueInterface;
+use Libok\Infrastructure\Tenancy\TenantContext;
 use Ramsey\Uuid\Uuid;
 
 final class FilesystemJobQueue implements JobQueueInterface
 {
-    public function __construct(private readonly string $directory)
-    {
+    public function __construct(
+        private readonly string $directory,
+        private readonly ?TenantContext $context = null,
+    ) {
         foreach (['pending', 'processing', 'completed', 'dead', 'idempotency'] as $subdir) {
             $path = $this->path($subdir);
             if (!is_dir($path) && !mkdir($path, 0750, true) && !is_dir($path)) {
@@ -25,6 +28,7 @@ final class FilesystemJobQueue implements JobQueueInterface
         ?string $idempotencyKey = null,
         int $maxAttempts = 5,
         ?\DateTimeImmutable $availableAt = null,
+        ?string $organizationId = null,
     ): string {
         if (preg_match('/^[a-z][a-z0-9_.-]{1,100}$/', $type) !== 1) {
             throw new \InvalidArgumentException('Invalid job type.');
@@ -33,7 +37,16 @@ final class FilesystemJobQueue implements JobQueueInterface
             throw new \InvalidArgumentException('Job max attempts must be between 1 and 100.');
         }
 
+        $current = $this->context?->getOrganizationId();
+        $organizationId ??= $current;
+        if ($current !== null && $organizationId !== $current) {
+            throw new \DomainException('Cannot queue a job for another organization.');
+        }
+
         if ($idempotencyKey !== null) {
+            if ($organizationId !== null) {
+                $idempotencyKey = $organizationId . "\0" . $idempotencyKey;
+            }
             $existing = $this->findByIdempotency($type, $idempotencyKey);
             if ($existing !== null) {
                 return $existing;
@@ -46,6 +59,7 @@ final class FilesystemJobQueue implements JobQueueInterface
         $record = [
             'id' => $id,
             'type' => $type,
+            'organization_id' => $organizationId,
             'payload' => $payload,
             'idempotency_key' => $idempotencyKey,
             'attempts' => 0,
@@ -104,6 +118,7 @@ final class FilesystemJobQueue implements JobQueueInterface
                 'payload' => $payload,
                 'attempts' => (int) $record['attempts'],
                 'max_attempts' => (int) $record['max_attempts'],
+                'organization_id' => is_string($record['organization_id'] ?? null) ? $record['organization_id'] : null,
             ];
         }
 

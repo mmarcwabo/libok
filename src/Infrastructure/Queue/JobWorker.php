@@ -6,6 +6,7 @@ namespace Libok\Infrastructure\Queue;
 
 use Libok\Application\Contracts\JobHandlerInterface;
 use Libok\Application\Contracts\JobQueueInterface;
+use Libok\Infrastructure\Tenancy\OrganizationScope;
 use Psr\Log\LoggerInterface;
 
 final class JobWorker
@@ -18,6 +19,7 @@ final class JobWorker
         private readonly JobQueueInterface $queue,
         iterable $handlers,
         private readonly LoggerInterface $logger,
+        private readonly ?OrganizationScope $scope = null,
     ) {
         foreach ($handlers as $handler) {
             $this->handlers[$handler->type()] = $handler;
@@ -35,7 +37,13 @@ final class JobWorker
             if ($handler === null) {
                 throw new \RuntimeException('No handler registered for job type ' . $job['type']);
             }
-            $handler->handle($job['payload']);
+            if ($this->scope !== null) {
+                $this->scope->run($job['organization_id'], static fn () => $handler->handle($job['payload']));
+            } elseif ($job['organization_id'] === null) {
+                $handler->handle($job['payload']);
+            } else {
+                throw new \LogicException('A job of an organization needs an OrganizationScope.');
+            }
             $this->queue->complete($job['id']);
             $this->logger->info('Job completed', ['job_id' => $job['id'], 'job_type' => $job['type']]);
         } catch (\Throwable $error) {

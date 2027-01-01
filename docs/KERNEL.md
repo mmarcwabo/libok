@@ -17,6 +17,7 @@ These belong in every product:
 - Uploads with MIME + path checks
 - Mail port, filesystem queue, transactional outbox, `bin/libok worker`
 - Idempotency keys on create-once POSTs
+- One transaction per API request: the change, its audit entry, its outbox events and its idempotency key are saved together, or not at all when the answer is not 2xx
 - OpenAPI (`docs/openapi-v1.yaml`) checked in CI
 
 ## Modules (optional)
@@ -25,7 +26,7 @@ Turn these on only when the product needs them:
 
 | Module | What it is |
 |---|---|
-| Tenancy | `Organization` + membership + `TenantFilter` + `X-Organization` |
+| Tenancy | `Organization` + membership + `TenantFilter` + `X-Organization` + row-level security on PostgreSQL |
 | HTML demo | Session login and user screens under `/` |
 | Sample `Item` | Tenant-owned CRUD at `/api/v1/items` so a new clone is not empty |
 
@@ -57,10 +58,66 @@ PHP may keep running between requests (workers, FrankenPHP, Swoole). In a reposi
 
 - Look up by id with a query, as `DoctrineItemRepository::findById` does. `EntityManager::find()` returns a record already in memory **without** applying `TenantFilter`.
 - Do not keep entities in services between requests. They are detached when the next request starts.
-- Doctrine closes the entity manager when a write fails in the database, and it cannot be reopened. A long-running runner must then build a new application (`config/app.php`), otherwise every later write fails with 500. Check `EntityManagerInterface::isOpen()` after each request. Libok ships no such runner yet; PHP-FPM is not affected.
+- Doctrine closes the entity manager when a write fails in the database. `ReopeningEntityManager` opens a new one at the end of the request or job. Inject `EntityManagerInterface`, and do not keep the result of `getRepository()` in a property: it belongs to the closed one.
 - `OrganizationMembership` is not covered by the filter. Name the organization in every query.
 
 Map dates as `datetimetz_immutable`, and pass `Types::DATETIMETZ_IMMUTABLE` when a date is a query parameter. Without it PostgreSQL reads the value in the session time zone.
+
+## Isolation by the database
+
+On PostgreSQL there are two barriers. `TenantFilter` adds the organization to Doctrine queries. Row-level security then refuses any other row, even to raw SQL with no condition. Keep both.
+
+`TenantConnection` tells PostgreSQL who is acting, at the start of each transaction. The setting ends with the transaction. So:
+
+- **Outside a transaction, no tenant row is visible or writable.** API routes have one. In jobs, commands and HTML screens, use `EntityManagerInterface::wrapInTransaction()`.
+- No organization set means no rows, never all rows.
+- A row can never change organization.
+
+### Adding a tenant table
+
+1. Entity: `use OrganizationOwned;`. The column is mandatory.
+2. Migration: create the table with a foreign key from `organization_id` to `organizations`, then call `$this->protectTenantTable('my_table')`.
+3. Add the table to `RowLevelSecurityTest::TENANT_TABLES`. The test fails for any table with an `organization_id` and no forced policy.
+
+### Referring to another tenant table
+
+A foreign key on the id alone would accept another organization's row, because foreign keys ignore policies. Include the organization, as `ItemNote` does:
+
+```sql
+CREATE UNIQUE INDEX uniq_items_organization_id ON items (organization_id, id);
+-- in item_notes
+FOREIGN KEY (organization_id, item_id) REFERENCES items (organization_id, id) ON DELETE CASCADE
+```
+
+On the entity, keep the id in a plain column and declare `#[TenantReference(column: 'item_id', target: Item::class)]`. `composer schema-validate-db` then checks the key.
+
+### Jobs and events
+
+Outbox events and jobs record the current organization. The worker enters it before each one and clears everything after it, also after an error. Queueing for another organization is refused. In a request, prefer the outbox: a job in the filesystem queue is not removed if the request is rolled back.
+
+### Work across organizations
+
+Only through `CrossOrganizationAccess`, one method per case. Each use is written to the log and to the audit log, also when the request is then refused.
+
+| Case | Opens |
+|---|---|
+| `outbox_dispatch` | Pending events, to take the next one |
+| `account_usage` | The memberships of one person: is this account used elsewhere? |
+| `account_event` | Rows of no organization only, such as the audit entry of a sign-in. Not a view of other organizations, so it is not audited itself |
+
+A new case needs an enum value, its own narrow policy and an ADR.
+
+### Later migrations
+
+Policies also apply to the owner. A migration that changes rows of a tenant table sees none until it runs `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY`. Put `FORCE` back in the same migration.
+
+### Limits
+
+- This protects against a forgotten condition, not against SQL injection: injected SQL can change the setting. Keep using parameters.
+- `users`, `refresh_tokens` and `organizations` have no policy. They are needed before an organization is known. Lists of users must go through memberships. Deleting an account also ends its memberships in every organization; only a platform administrator can do it through the API.
+- MySQL and SQLite have only the PHP filter.
+- A failed request leaves no idempotency key: a retry runs it again.
+- Files are not part of the transaction: if an upload is rolled back, its file stays on disk.
 
 ## What does not belong here
 

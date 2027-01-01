@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
-use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\Item;
 use Libok\Domain\Entities\Organization;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
-use Libok\Domain\Repositories\ItemRepositoryInterface;
+use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
 use Libok\Infrastructure\Services\JwtService;
 
 /**
@@ -88,11 +87,9 @@ final class PersistentProcessIsolationTest extends KernelTestCase
 
     public function testLookupByIdAppliesTheTenantFilterToARecordAlreadyInMemory(): void
     {
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-        /** @var EntityManagerInterface $entityManager */
-        $entityManager = $container->get(EntityManagerInterface::class);
-        /** @var ItemRepositoryInterface $items */
-        $items = $container->get(ItemRepositoryInterface::class);
+        // Not the application role: this proves the PHP filter on its own.
+        $entityManager = $this->entityManager();
+        $items = new DoctrineItemRepository($entityManager);
 
         $item = new Item('In memory');
         $item->setOrganizationId($this->organizations['worker-a']);

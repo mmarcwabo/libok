@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
-use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\AuditLog;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
@@ -75,10 +74,7 @@ final class UploadApiTest extends KernelTestCase
         self::assertStringStartsWith('uploads/', $payload['data']['path']);
         self::assertSame('/storage/' . $payload['data']['path'], $payload['data']['url']);
 
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-        /** @var EntityManagerInterface $entityManager */
-        $entityManager = $container->get(EntityManagerInterface::class);
-        $logs = $entityManager->getRepository(AuditLog::class)->findAll();
+        $logs = $this->entityManager()->getRepository(AuditLog::class)->findAll();
         self::assertNotEmpty($logs);
         $actions = array_map(static fn (AuditLog $log): string => $log->getAction(), $logs);
         self::assertContains('api.uploads.create', $actions);
