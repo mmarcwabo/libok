@@ -110,3 +110,28 @@ See "Limits" in `docs/KERNEL.md`. MySQL was not tested. PostgreSQL 16 runs in CI
 
 **Follow-up**
 LB-04 (permissions per organization), with invitations.
+
+---
+
+### 2027-01-01 - Doctrine caches follow the entity mapping (LB-13)
+
+**Task**
+After an upgrade in production, metadata cached by the version before left `organization_id` out of audit entries. Row-level security refused them, and every organization write answered 500.
+
+**Components affected**
+`config/services.php`, `MappingFingerprint`, tests.
+
+**Behavior changed**
+The metadata, SQL and proxy folders are named after the mapping as loaded, the Doctrine version and the code of `TenantFilter`. Nothing to clear when upgrading. Old folders are left in place.
+
+**Database**
+None.
+
+**Dependencies**
+None.
+
+**Tests**
+`MappingCacheTest` deploys the current version over an older one, with the real file cache. It fails if the fixed names are put back. 108 tests pass on SQLite and 161 on PostgreSQL.
+
+**Known limitations**
+Cost: about 0.6 ms per request for 9 entities on a Windows development machine, growing with their number.

@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\ORMSetup;
 use Libok\Application\Contracts\CacheStoreInterface;
 use Libok\Application\Contracts\JobQueueInterface;
@@ -67,6 +68,7 @@ use Libok\Infrastructure\Persistence\DoctrineOutboxWriter;
 use Libok\Infrastructure\Persistence\Filters\TenantFilter;
 use Libok\Infrastructure\Persistence\Listeners\TenantAssignmentSubscriber;
 use Libok\Infrastructure\Persistence\Listeners\TenantReferenceSchemaSubscriber;
+use Libok\Infrastructure\Persistence\MappingFingerprint;
 use Libok\Infrastructure\Persistence\ReopeningEntityManager;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineAuditLogRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
@@ -123,13 +125,16 @@ if (!function_exists('buildEntityManager')) {
     function buildEntityManager(?TenantContext $tenantContext = null, ?array $credentials = null): ReopeningEntityManager
     {
         static $memoryEm = null;
+        static $mapping = null;
         $tenantContext ??= sharedTenantContext();
 
-        $paths = [LIBOK_SRC . '/Domain/Entities'];
+        $metadataDriver = new AttributeDriver([LIBOK_SRC . '/Domain/Entities']);
+        // Classes cannot change within a process: once is enough.
+        $mapping ??= MappingFingerprint::of($metadataDriver, [TenantFilter::class]);
         $isTest = strtolower((string) ($_ENV['APP_ENV'] ?? '')) === 'test';
         $isDevMode = $isTest || filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-        $proxyDir = LIBOK_STORAGE . '/cache/proxies';
+        $proxyDir = LIBOK_STORAGE . '/cache/proxies/' . $mapping;
         if (!is_dir($proxyDir) && !mkdir($proxyDir, 0750, true) && !is_dir($proxyDir)) {
             throw new RuntimeException('Unable to create Doctrine proxy directory.');
         }
@@ -142,17 +147,18 @@ if (!function_exists('buildEntityManager')) {
                 throw new RuntimeException('Unable to create Doctrine metadata cache directory.');
             }
             $cache = new Symfony\Component\Cache\Adapter\PhpFilesAdapter(
-                namespace: 'doctrine',
+                // The database type decides how ids are generated.
+                namespace: $mapping . '_' . ($_ENV['DB_DRIVER'] ?? 'pdo_pgsql'),
                 directory: $metaCacheDir,
             );
         }
 
-        $config = ORMSetup::createAttributeMetadataConfiguration(
-            paths: $paths,
+        $config = ORMSetup::createConfiguration(
             isDevMode: $isDevMode,
             proxyDir: $proxyDir,
             cache: $cache,
         );
+        $config->setMetadataDriverImpl($metadataDriver);
         $config->setAutoGenerateProxyClasses(Doctrine\ORM\Proxy\ProxyFactory::AUTOGENERATE_FILE_NOT_EXISTS);
         $config->addFilter('tenant', TenantFilter::class);
 

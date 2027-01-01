@@ -81,6 +81,8 @@ The migration stops if the application role is missing, owns tables, or could by
 2. Run `database/roles.sql` as above. It hands the existing tables to the owner role. To keep your present role for the application, pass it as `app`; it must not be a superuser.
 3. Set the four variables and run `composer migrate`.
 
+There is no cache to clear. Doctrine's caches in `storage/cache/doctrine` and `storage/cache/proxies` get a new folder when the entity mapping changes, so the new version never reads the old ones. You can delete folders left by earlier versions at any time.
+
 Rows without an organization:
 
 - **Items**: the migration stops, changes nothing and tells you how many there are and how to find them. Give each one an organization or delete it, then run it again. It never guesses.

@@ -61,6 +61,8 @@ PHP may keep running between requests (workers, FrankenPHP, Swoole). In a reposi
 - Doctrine closes the entity manager when a write fails in the database. `ReopeningEntityManager` opens a new one at the end of the request or job. Inject `EntityManagerInterface`, and do not keep the result of `getRepository()` in a property: it belongs to the closed one.
 - `OrganizationMembership` is not covered by the filter. Name the organization in every query.
 
+In production, Doctrine's metadata, SQL and proxies are cached in files. `MappingFingerprint` names the folders after the mapping as loaded, the Doctrine version and the code of `TenantFilter`. If you add another filter or a custom DQL function, pass its class too: its SQL is cached.
+
 Map dates as `datetimetz_immutable`, and pass `Types::DATETIMETZ_IMMUTABLE` when a date is a query parameter. Without it PostgreSQL reads the value in the session time zone.
 
 ## Isolation by the database
