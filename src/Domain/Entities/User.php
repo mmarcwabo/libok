@@ -46,6 +46,17 @@ class User
     #[ORM\Column(type: 'json')]
     private array $roles = [self::ROLE_MEMBER];
 
+    /** A new sign-up: no sign-in until the link sent to the address is used. */
+    #[ORM\Column(name: 'email_confirmation_pending', type: 'boolean', options: ['default' => false])]
+    private bool $emailConfirmationPending = false;
+
+    /**
+     * False if an administrator chose the password, or if nobody knows who did. Whoever
+     * chose it can sign in as this person.
+     */
+    #[ORM\Column(name: 'password_set_by_owner', type: 'boolean', options: ['default' => false])]
+    private bool $passwordSetByOwner = false;
+
     #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
@@ -96,6 +107,36 @@ class User
     public function setPassword(string $password): void
     {
         $this->password = $password;
+    }
+
+    public function isEmailConfirmationPending(): bool
+    {
+        return $this->emailConfirmationPending;
+    }
+
+    public function requireEmailConfirmation(): void
+    {
+        $this->emailConfirmationPending = true;
+    }
+
+    public function confirmEmail(): void
+    {
+        $this->emailConfirmationPending = false;
+    }
+
+    public function isPasswordSetByOwner(): bool
+    {
+        return $this->passwordSetByOwner;
+    }
+
+    public function markPasswordSetByOwner(): void
+    {
+        $this->passwordSetByOwner = true;
+    }
+
+    public function forgetWhoSetPassword(): void
+    {
+        $this->passwordSetByOwner = false;
     }
 
     public function getStatus(): string

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Libok\Framework\Middleware;
 
+use Libok\Application\UseCases\Auth\SessionService;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Repositories\UserRepositoryInterface;
+use Libok\Domain\Repositories\UserSessionRepositoryInterface;
 use Libok\Framework\Core\MiddlewareInterface;
 use Libok\Infrastructure\Services\JwtService;
 use Libok\Infrastructure\Tenancy\TenantContext;
@@ -18,6 +20,7 @@ class AuthMiddleware implements MiddlewareInterface
         private readonly JwtService $jwtService,
         private readonly UserRepositoryInterface $userRepository,
         private readonly TenantContext $tenantContext,
+        private readonly UserSessionRepositoryInterface $sessions,
     ) {
     }
 
@@ -49,7 +52,13 @@ class AuthMiddleware implements MiddlewareInterface
             return $this->unauthorized('Account suspended or archived.');
         }
 
+        $sessionId = $payload[SessionService::CLAIM] ?? null;
+        if (!is_string($sessionId) || $this->sessions->findActive($sessionId, $userId) === null) {
+            return $this->unauthorized('Authentication required.');
+        }
+
         $this->tenantContext->identify($userId);
+        $request->attributes->set('auth_session_id', $sessionId);
         $request->attributes->set('auth_user', $user);
         $request->attributes->set('auth_user_id', $userId);
         $request->attributes->set('auth_roles', $user->getRoleNames());

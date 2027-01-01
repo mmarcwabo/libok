@@ -2,17 +2,16 @@
 
 declare(strict_types=1);
 
-// One API request in a process of its own: php request.php <user id or ''> <method> <uri> <json>
+// One API request in a process of its own: php request.php <access token or ''> <method> <uri> <json> [refresh token]
 
-use Libok\Infrastructure\Services\JwtService;
 use Symfony\Component\HttpFoundation\Request;
 
-[, $userId, $method, $uri, $json] = $argv;
+[, $token, $method, $uri, $json] = $argv;
 $application = require dirname(__DIR__, 2) . '/config/app.php';
 echo $application->handle(Request::create(
     $uri,
     $method,
-    cookies: $userId === '' ? [] : ['access_token' => (new JwtService())->issueAccessToken($userId, [])],
+    cookies: array_filter(['access_token' => $token, 'refresh_token' => $argv[5] ?? '']),
     server: ['CONTENT_TYPE' => 'application/json'],
     content: $json,
 ))->getStatusCode();

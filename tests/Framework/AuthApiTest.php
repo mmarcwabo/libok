@@ -21,6 +21,7 @@ final class AuthApiTest extends KernelTestCase
             'email' => 'ada@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('ada@example.test');
         self::assertSame(201, $register->getStatusCode());
         $registered = $this->decode((string) $register->getContent());
         self::assertTrue($registered['success']);
@@ -76,6 +77,7 @@ final class AuthApiTest extends KernelTestCase
             'email' => 'known@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('known@example.test');
         $badPassword = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => 'known@example.test',
             'password' => 'wrong-password',
@@ -97,6 +99,7 @@ final class AuthApiTest extends KernelTestCase
             'email' => 'admin@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('admin@example.test');
 
         $entityManager = $this->entityManager();
         $user = $entityManager->getRepository(User::class)->findOneBy(['email' => 'admin@example.test']);

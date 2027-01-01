@@ -37,5 +37,8 @@ class PasswordService
         if (strlen($plainPassword) < self::MIN_LENGTH) {
             throw new \InvalidArgumentException('Password must be at least ' . self::MIN_LENGTH . ' characters.');
         }
+        if (str_contains($plainPassword, "\0")) {
+            throw new \InvalidArgumentException('Password must be valid text.');
+        }
     }
 }

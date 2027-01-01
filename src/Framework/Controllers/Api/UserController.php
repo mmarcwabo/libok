@@ -123,7 +123,7 @@ class UserController extends BaseController
                 $user = $this->updateUserUseCase->execute(
                     $id,
                     $this->text($request, 'name') ?? '',
-                    $this->text($request, 'email') ?? '',
+                    $this->text($request, 'email'),
                 );
                 $data = $user === null ? null : UserResource::toArray($user);
             } else {

@@ -71,12 +71,13 @@ final class SimultaneousInvitationsTest extends KernelTestCase
         $platform = new User('platform', 'platform@example.test', 'unused', [User::ROLE_SUPER_ADMIN]);
         $this->save($platform);
 
-        self::assertSame(['204', '404'], $this->acceptDuring('', [$platform->getId(), 'DELETE', '/api/v1/users/' . $this->owner], otherFirst: true));
+        self::assertSame(['204', '404'], $this->acceptDuring('', [$this->accessToken($platform->getId()), 'DELETE', '/api/v1/users/' . $this->owner], otherFirst: true));
     }
 
     public function testRemovingTheInvitedPersonAtTheSameMomentDoesNotDeadlock(): void
     {
         $user = new User('new', 'new@example.test', 'unused');
+        $user->markPasswordSetByOwner();
         $organization = $this->entityManager()->getRepository(Organization::class)->findOneBy(['slug' => 'a']);
         self::assertInstanceOf(Organization::class, $organization);
         $this->save($user);
@@ -85,7 +86,7 @@ final class SimultaneousInvitationsTest extends KernelTestCase
             [$organization->getId(), $user->getId()],
         );
 
-        self::assertSame(['409', '204'], $this->acceptDuring($user->getId(), [$this->owner, 'DELETE', '/api/v1/users/' . $user->getId()]));
+        self::assertSame(['409', '204'], $this->acceptDuring($this->accessToken($user->getId()), [$this->accessToken($this->owner), 'DELETE', '/api/v1/users/' . $user->getId()]));
     }
 
     public function testTheSameEmailTakenAtTheSameMomentIsNotAServerError(): void
@@ -139,16 +140,16 @@ final class SimultaneousInvitationsTest extends KernelTestCase
      * Starts an acceptance and another request, one after the other, while the membership of
      * who invited is locked. Then lets both go on.
      *
-     * @param list<string> $other user id, method, address
+     * @param list<string> $other access token, method, address
      * @return list<string> the two statuses, in the order of the start
      */
-    private function acceptDuring(string $userId, array $other, bool $otherFirst = false): array
+    private function acceptDuring(string $accessToken, array $other, bool $otherFirst = false): array
     {
         $admin = PostgreSqlFixtures::connection();
         $admin->beginTransaction();
         $admin->executeStatement('SELECT 1 FROM organization_memberships WHERE user_id = ? FOR UPDATE', [$this->owner]);
         $body = (string) json_encode(['token' => $this->token, 'name' => 'New', 'password' => 'password123']);
-        $requests = [[$userId, 'POST', '/api/v1/invitations/accept', $body], [...$other, '']];
+        $requests = [[$accessToken, 'POST', '/api/v1/invitations/accept', $body], [...$other, '']];
         $finish = [];
         foreach ($otherFirst ? array_reverse($requests) : $requests as $number => $request) {
             $finish[] = Command::start(['tests/Support/request.php', ...$request]);

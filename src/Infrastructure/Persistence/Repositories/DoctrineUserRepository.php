@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Libok\Infrastructure\Persistence\Repositories;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
+use Doctrine\ORM\Query;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Repositories\UserRepositoryInterface;
 
@@ -19,6 +21,21 @@ class DoctrineUserRepository implements UserRepositoryInterface
     public function findById(string $id): ?User
     {
         return $this->repository()->find($id);
+    }
+
+    public function findForUpdate(string $id): ?User
+    {
+        $user = $this->entityManager->createQueryBuilder()
+            ->select('u')
+            ->from(User::class, 'u')
+            ->where('u.id = :id')
+            ->setParameter('id', $id)
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
+
+        return $user instanceof User ? $user : null;
     }
 
     public function findByEmail(string $email): ?User

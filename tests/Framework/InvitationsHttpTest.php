@@ -13,7 +13,6 @@ use Libok\Domain\Enums\MembershipRole;
 use Libok\Domain\Enums\MembershipStatus;
 use Libok\Domain\Enums\OrganizationStatus;
 use Libok\Infrastructure\Queue\OutboxPublisher;
-use Libok\Infrastructure\Services\JwtService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\RecordingInvitationMailer;
@@ -43,6 +42,7 @@ final class InvitationsHttpTest extends KernelTestCase
             foreach (MembershipRole::cases() as $role) {
                 $name = $slug . '-' . $role->value;
                 $user = new User($name, $name . '@example.test', 'unused');
+                $user->markPasswordSetByOwner();
                 $entityManager->persist($user);
                 $membership = new OrganizationMembership($organization, $user, $role);
                 $membership->setDefault(true);
@@ -125,9 +125,9 @@ final class InvitationsHttpTest extends KernelTestCase
         self::assertSame([], $this->data($this->send('a-owner', 'GET', '/invitations'), 200));
         self::assertSame(404, $this->accept($token, [], 'new')->getStatusCode());
 
-        // The email of a member becomes one that is invited, then the member is removed.
+        // A member changes their email to one that is invited, then the member is removed.
         $token = $this->invite('a-owner', ['email' => 'later@example.test', 'role' => 'admin']);
-        $this->data($this->send('a-owner', 'PATCH', '/users/' . $new, ['email' => 'later@example.test']), 200);
+        $this->entityManager()->getConnection()->update('users', ['email' => 'later@example.test'], ['id' => $new]);
         self::assertSame(204, $this->send('a-owner', 'DELETE', '/users/' . $new)->getStatusCode());
         self::assertSame(404, $this->accept($token, [], 'new')->getStatusCode());
         self::assertSame('removed', $this->membership('a', 'new')[1] ?? null);
@@ -434,7 +434,7 @@ final class InvitationsHttpTest extends KernelTestCase
             $method,
             '/api/v1' . $path,
             $organization === '' ? [] : ['X-Organization' => $organization],
-            $actor === null ? [] : ['access_token' => (new JwtService())->issueAccessToken($this->ids[$actor], [User::ROLE_MEMBER])],
+            $actor === null ? [] : ['access_token' => $this->accessToken($this->ids[$actor], [User::ROLE_MEMBER])],
             $json,
         );
     }

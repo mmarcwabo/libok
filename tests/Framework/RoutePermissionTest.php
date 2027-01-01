@@ -15,12 +15,17 @@ final class RoutePermissionTest extends KernelTestCase
     private const PUBLIC = [
         'GET /health/live', 'GET /health/ready',
         'POST /auth/register', 'POST /auth/login', 'POST /auth/refresh', 'POST /auth/logout',
+        'POST /auth/password/forgot', 'POST /auth/password/reset', 'POST /auth/email/resend', 'POST /auth/email/confirm',
         // With the token from the email, and a rate limit.
         'POST /invitations/lookup', 'POST /invitations/accept',
     ];
 
     /** Signed in: shows the caller only what belongs to them. */
-    private const OWN_ACCOUNT = ['GET /me', 'GET /me/organizations', 'GET /me/permissions', 'GET /secure/ping'];
+    private const OWN_ACCOUNT = [
+        'GET /me', 'GET /me/organizations', 'GET /me/permissions', 'GET /secure/ping',
+        'POST /me/password', 'POST /me/email', 'POST /me/email/confirm',
+        'GET /me/sessions', 'DELETE /me/sessions', 'DELETE /me/sessions/{id}',
+    ];
 
     /** The HTML demo: sign-in, and screens that UserController keeps for platform administrators. */
     private const HTML = [

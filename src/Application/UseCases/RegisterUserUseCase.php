@@ -40,6 +40,8 @@ class RegisterUserUseCase
         }
 
         $user = new User($name, $email, $this->passwordService->hash($password));
+        $user->markPasswordSetByOwner();
+        $user->requireEmailConfirmation();
         $persist = function () use ($user): void {
             $this->userRepository->save($user);
             if ($this->outboxWriter === null) {

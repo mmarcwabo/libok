@@ -10,6 +10,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'refresh_tokens')]
 #[ORM\UniqueConstraint(name: 'uniq_refresh_tokens_hash', columns: ['token_hash'])]
 #[ORM\Index(name: 'idx_refresh_tokens_user', columns: ['user_id'])]
+#[ORM\Index(name: 'idx_refresh_tokens_session', columns: ['session_id'])]
 #[ORM\Index(name: 'idx_refresh_tokens_expires_at', columns: ['expires_at'])]
 class RefreshToken
 {
@@ -20,6 +21,10 @@ class RefreshToken
     #[ORM\ManyToOne(targetEntity: User::class)]
     #[ORM\JoinColumn(name: 'user_id', referencedColumnName: 'id', nullable: false, onDelete: 'CASCADE')]
     private User $user;
+
+    #[ORM\ManyToOne(targetEntity: UserSession::class)]
+    #[ORM\JoinColumn(name: 'session_id', referencedColumnName: 'id', nullable: false, onDelete: 'CASCADE')]
+    private UserSession $session;
 
     #[ORM\Column(name: 'token_hash', type: 'string', length: 255)]
     private string $tokenHash;
@@ -57,6 +62,16 @@ class RefreshToken
     public function setUser(User $user): void
     {
         $this->user = $user;
+    }
+
+    public function getSession(): UserSession
+    {
+        return $this->session;
+    }
+
+    public function setSession(UserSession $session): void
+    {
+        $this->session = $session;
     }
 
     public function getTokenHash(): string

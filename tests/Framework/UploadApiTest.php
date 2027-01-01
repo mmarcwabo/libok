@@ -99,6 +99,7 @@ final class UploadApiTest extends KernelTestCase
             'email' => 'upload@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('upload@example.test');
         if ($inOrganization) {
             $entityManager = $this->entityManager();
             $organization = new Organization('Uploads', 'uploads');

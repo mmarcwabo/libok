@@ -14,6 +14,7 @@ use Libok\Framework\Core\Application;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\TestSession;
 
 abstract class KernelTestCase extends TestCase
 {
@@ -72,6 +73,24 @@ abstract class KernelTestCase extends TestCase
         $entityManager->persist($membership);
         $entityManager->flush();
         $entityManager->clear();
+    }
+
+    /**
+     * Signs someone in without a password.
+     *
+     * @param list<string> $roles
+     */
+    protected function accessToken(string $userId, array $roles = []): string
+    {
+        return TestSession::accessToken($this->entityManager()->getConnection(), $userId, $roles);
+    }
+
+    /**
+     * As the link in the email does. AccountSecurityHttpTest checks the link itself.
+     */
+    protected function confirmEmail(string $email): void
+    {
+        $this->entityManager()->getConnection()->update('users', ['email_confirmation_pending' => 0], ['email' => $email]);
     }
 
     /**

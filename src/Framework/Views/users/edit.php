@@ -11,7 +11,8 @@
                     </div>
                     <div class="mb-3">
                         <label for="email" class="form-label">Email address</label>
-                        <input type="email" class="form-control" id="email" name="email" value="<?= htmlspecialchars($user->email) ?>" required>
+                        <input type="email" class="form-control" id="email" value="<?= htmlspecialchars($user->email) ?>" disabled>
+                        <p class="form-text">Only the owner of the account can change it.</p>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Password</label>

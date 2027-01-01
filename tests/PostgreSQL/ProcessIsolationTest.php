@@ -15,7 +15,6 @@ use Libok\Framework\Middleware\TransactionMiddleware;
 use Libok\Infrastructure\Queue\FilesystemJobQueue;
 use Libok\Infrastructure\Queue\JobWorker;
 use Libok\Infrastructure\Queue\OutboxPublisher;
-use Libok\Infrastructure\Services\JwtService;
 use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
 use Libok\Infrastructure\Tenancy\OrganizationScope;
 use Libok\Infrastructure\Tenancy\TenantContext;
@@ -52,7 +51,7 @@ final class ProcessIsolationTest extends KernelTestCase
             $this->organizations[$slug] = $organization->getId();
             $this->addMembership($organization->getId(), $slug . '@example.test', MembershipRole::OWNER);
             $this->cookies[$slug] = [
-                'access_token' => (new JwtService())->issueAccessToken($user->getId(), $user->getRoleNames()),
+                'access_token' => $this->accessToken($user->getId(), $user->getRoleNames()),
             ];
         }
     }

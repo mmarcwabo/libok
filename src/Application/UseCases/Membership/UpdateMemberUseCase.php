@@ -70,8 +70,7 @@ final class UpdateMemberUseCase
 
         $user = $membership->getUser();
         $name ??= $user->getName();
-        $email ??= $user->getEmail();
-        if (trim($name) !== $user->getName() || strtolower(trim($email)) !== $user->getEmail()) {
+        if (trim($name) !== $user->getName() || ($email !== null && strtolower(trim($email)) !== $user->getEmail())) {
             $actor->assertCanEditAccount(
                 $user,
                 $this->memberships->belongsToAnotherOrganization($userId, $organizationId),

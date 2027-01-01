@@ -72,11 +72,12 @@ final class SimultaneousRoleChangesTest extends KernelTestCase
      */
     private function requestDuring(string $change, string $id, string $method, string $body): string
     {
+        $token = $this->accessToken($this->users['manager']);
         $admin = PostgreSqlFixtures::connection();
         $admin->beginTransaction();
         $admin->executeStatement($change, [$id]);
         $finish = Command::start([
-            'tests/Support/request.php', $this->users['manager'], $method, '/api/v1/users/' . $this->users['member'], $body,
+            'tests/Support/request.php', $token, $method, '/api/v1/users/' . $this->users['member'], $body,
         ]);
         try {
             $deadline = microtime(true) + 20;

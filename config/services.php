@@ -14,6 +14,7 @@ use Libok\Application\Authorization\AccessResolver;
 use Libok\Application\Authorization\InvitationAuthority;
 use Libok\Application\Authorization\PermissionCatalog;
 use Libok\Application\Authorization\RoleSelector;
+use Libok\Application\Contracts\AccountMailerInterface;
 use Libok\Application\Contracts\CacheStoreInterface;
 use Libok\Application\Contracts\InvitationMailerInterface;
 use Libok\Application\Contracts\JobQueueInterface;
@@ -22,9 +23,17 @@ use Libok\Application\Contracts\MalwareScannerInterface;
 use Libok\Application\Contracts\ObjectStorageInterface;
 use Libok\Application\Contracts\OutboxWriterInterface;
 use Libok\Application\Contracts\RateLimiterInterface;
+use Libok\Application\UseCases\Account\ChangeEmailUseCase;
+use Libok\Application\UseCases\Account\ChangePasswordUseCase;
+use Libok\Application\UseCases\Account\ConfirmEmailUseCase;
+use Libok\Application\UseCases\Account\CurrentPassword;
+use Libok\Application\UseCases\Account\RequestAccountLinkUseCase;
+use Libok\Application\UseCases\Account\ResetPasswordUseCase;
+use Libok\Application\UseCases\Account\SendAccountLinkUseCase;
 use Libok\Application\UseCases\Auth\LoginUseCase;
 use Libok\Application\UseCases\Auth\LogoutUseCase;
 use Libok\Application\UseCases\Auth\RefreshTokenUseCase;
+use Libok\Application\UseCases\Auth\SessionService;
 use Libok\Application\UseCases\CreateItemUseCase;
 use Libok\Application\UseCases\CreateUserUseCase;
 use Libok\Application\UseCases\DeleteItemUseCase;
@@ -41,6 +50,7 @@ use Libok\Application\UseCases\Invitation\ResendInvitationUseCase;
 use Libok\Application\UseCases\Invitation\SendInvitationUseCase;
 use Libok\Application\UseCases\ListItemsUseCase;
 use Libok\Application\UseCases\ListUsersUseCase;
+use Libok\Application\UseCases\LoginUserUseCase;
 use Libok\Application\UseCases\Membership\CreateMemberUseCase;
 use Libok\Application\UseCases\Membership\FindMemberUseCase;
 use Libok\Application\UseCases\Membership\ListMembersUseCase;
@@ -54,6 +64,7 @@ use Libok\Application\UseCases\Role\ListRolesUseCase;
 use Libok\Application\UseCases\Role\UpdateRoleUseCase;
 use Libok\Application\UseCases\UpdateItemUseCase;
 use Libok\Application\UseCases\UpdateUserUseCase;
+use Libok\Domain\Repositories\AccountTokenRepositoryInterface;
 use Libok\Domain\Repositories\AuditLogRepositoryInterface;
 use Libok\Domain\Repositories\ItemRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationInvitationRepositoryInterface;
@@ -61,7 +72,9 @@ use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationRoleRepositoryInterface;
 use Libok\Domain\Repositories\RefreshTokenRepositoryInterface;
 use Libok\Domain\Repositories\UserRepositoryInterface;
+use Libok\Domain\Repositories\UserSessionRepositoryInterface;
 use Libok\Framework\Controllers\Api\AccountController;
+use Libok\Framework\Controllers\Api\AccountSecurityController;
 use Libok\Framework\Controllers\Api\AuthController as ApiAuthController;
 use Libok\Framework\Controllers\Api\InvitationController;
 use Libok\Framework\Controllers\Api\ItemController;
@@ -82,6 +95,7 @@ use Libok\Framework\Middleware\TransactionMiddleware;
 use Libok\Framework\Middleware\UserAdministrationMiddleware;
 use Libok\Infrastructure\Cache\FilesystemCacheStore;
 use Libok\Infrastructure\Cache\FixedWindowRateLimiter;
+use Libok\Infrastructure\Mail\AccountMailer;
 use Libok\Infrastructure\Mail\InvitationMailer;
 use Libok\Infrastructure\Mail\MailerService;
 use Libok\Infrastructure\Mail\NullMailer;
@@ -94,6 +108,7 @@ use Libok\Infrastructure\Persistence\Listeners\TenantAssignmentSubscriber;
 use Libok\Infrastructure\Persistence\Listeners\TenantReferenceSchemaSubscriber;
 use Libok\Infrastructure\Persistence\MappingFingerprint;
 use Libok\Infrastructure\Persistence\ReopeningEntityManager;
+use Libok\Infrastructure\Persistence\Repositories\DoctrineAccountTokenRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineAuditLogRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationInvitationRepository;
@@ -101,6 +116,7 @@ use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationMembership
 use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationRoleRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineRefreshTokenRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
+use Libok\Infrastructure\Persistence\Repositories\DoctrineUserSessionRepository;
 use Libok\Infrastructure\Persistence\TenantConnection;
 use Libok\Infrastructure\Queue\EmailJobHandler;
 use Libok\Infrastructure\Queue\FilesystemJobQueue;
@@ -319,7 +335,10 @@ $containerBuilder->addDefinitions([
         return new MailerService($queue, $logger);
     }),
     InvitationMailerInterface::class => DI\autowire(InvitationMailer::class),
-    OutboxPublisher::class => DI\autowire()->constructorParameter('invitations', DI\get(SendInvitationUseCase::class)),
+    AccountMailerInterface::class => DI\autowire(AccountMailer::class),
+    OutboxPublisher::class => DI\autowire()
+        ->constructorParameter('invitations', DI\get(SendInvitationUseCase::class))
+        ->constructorParameter('accountLinks', DI\get(SendAccountLinkUseCase::class)),
     JobWorker::class => DI\factory(static function (
         JobQueueInterface $queue,
         MailerInterface $mailer,
@@ -331,6 +350,8 @@ $containerBuilder->addDefinitions([
     KernelWorker::class => DI\autowire(),
     UserRepositoryInterface::class => DI\autowire(DoctrineUserRepository::class),
     RefreshTokenRepositoryInterface::class => DI\autowire(DoctrineRefreshTokenRepository::class),
+    UserSessionRepositoryInterface::class => DI\autowire(DoctrineUserSessionRepository::class),
+    AccountTokenRepositoryInterface::class => DI\autowire(DoctrineAccountTokenRepository::class),
     AuditLogRepositoryInterface::class => DI\autowire(DoctrineAuditLogRepository::class),
     OrganizationRoleRepositoryInterface::class => DI\autowire(DoctrineOrganizationRoleRepository::class),
     PermissionCatalog::class => DI\factory(static fn (): PermissionCatalog => new PermissionCatalog(require __DIR__ . '/permissions.php')),
@@ -353,6 +374,8 @@ $containerBuilder->addDefinitions([
     SendInvitationUseCase::class => DI\autowire(),
     OrganizationMembershipRepositoryInterface::class => DI\autowire(DoctrineOrganizationMembershipRepository::class),
     ItemRepositoryInterface::class => DI\autowire(DoctrineItemRepository::class),
+    SessionService::class => DI\autowire(),
+    LoginUserUseCase::class => DI\autowire(),
     LoginUseCase::class => DI\autowire(),
     LogoutUseCase::class => DI\autowire(),
     RefreshTokenUseCase::class => DI\autowire(),
@@ -366,6 +389,13 @@ $containerBuilder->addDefinitions([
     ): RegisterUserUseCase {
         return new RegisterUserUseCase($users, $passwords, $outbox, $mailer, $entityManager, $logger);
     }),
+    ChangeEmailUseCase::class => DI\autowire(),
+    ChangePasswordUseCase::class => DI\autowire(),
+    ConfirmEmailUseCase::class => DI\autowire(),
+    CurrentPassword::class => DI\autowire(),
+    RequestAccountLinkUseCase::class => DI\autowire(),
+    ResetPasswordUseCase::class => DI\autowire(),
+    SendAccountLinkUseCase::class => DI\autowire(),
     ListUsersUseCase::class => DI\autowire(),
     FindUserUseCase::class => DI\autowire(),
     CreateUserUseCase::class => DI\autowire(),
@@ -392,6 +422,7 @@ $containerBuilder->addDefinitions([
     ApiAuthController::class => DI\autowire(),
     ApiUserController::class => DI\autowire(),
     AccountController::class => DI\autowire(),
+    AccountSecurityController::class => DI\autowire(),
     RoleController::class => DI\autowire(),
     InvitationController::class => DI\autowire(),
     UploadController::class => DI\autowire(),

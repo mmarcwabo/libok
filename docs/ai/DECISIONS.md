@@ -159,13 +159,48 @@ Using `MembershipStatus::INVITED`: a membership needs an account, and creating o
 - `OrganizationMembershipRepositoryInterface` has two more methods for other implementations.
 - Built-in roles from manager up can invite at once. Custom roles need `users.invite`.
 - `FRONTEND_URL` and a running worker are required.
-- The email of an account is not confirmed at registration, and there is no password reset. If someone registered with another person's email, its owner cannot accept until a platform administrator removes that account.
-- Accepted risk until passwords can be changed: whoever created an account with `POST /users` may know its password, and can use it to enter every organization that the person joins later. Before invitations, such an account could not join a second organization.
+- Two risks accepted here, an unconfirmed email and a password known by an administrator, are closed by ADR-006.
 - Accepting locks in this order: account of who invited, invitation, memberships. Code that locks several of these must keep it.
 - Delivery is at least once: if the worker stops between sending and saving, the event stays in `processing` and the invitation must be sent again by hand.
 
 **Migration / rollback impact**
 `Version20270104120000` adds one table. `down()` drops it, with the open invitations.
+
+**Date**
+2027-01-01
+
+---
+
+## ADR-006 - Passwords, emails and sessions
+
+**Status:** Accepted (owner, 2027-01-01)
+
+**Context**
+Nobody could change or replace a password, emails were never confirmed, and an access token stayed good for 15 minutes after signing out (LB-06, part of LB-08). An administrator could know the password of an account that later joined another organization (ADR-005).
+
+**Decision**
+- A session is a row, and every access token names it. It is checked on each request and deleted when it ends. This costs one query by primary key per request.
+- A refresh token used a second time ends its session, because the owner and the thief look the same. Within 10 seconds it is only refused, because two tabs do that.
+- The request is refused and rolled back, so the session is ended in a second transaction (`AFTER_REFUSAL`).
+- Links sent by email follow the scheme of invitations. For someone not signed in, the worker looks for the account, so the answer and its timing reveal nothing.
+- Two facts are kept on the account: an email still to confirm, for sign-ups only, and a password chosen by its owner. Only an emailed link, an invitation or a sign-up shows the second.
+- Only the person changes their email. The link to the new address works for them alone, signed in: otherwise a mistyped address would give the account away. It needs a password chosen by its owner, or whoever knows an administrator's password could move the account to an address of theirs. Afterwards that fact is unknown again, because it was shown for the previous address.
+- The account is locked first, then its sessions and links, in every request.
+
+**Alternatives considered**
+A list of refused access tokens: it needs the same query and a clean-up. Short access tokens without a check: ending a session would not work at once. Marking old accounts as "password chosen by its owner": it would leave the risk of ADR-005 open. Letting administrators change emails: with "forgotten password" that gives them the account.
+
+**Consequences**
+- Breaking: everyone signs in again once. `PATCH /users/{id}` refuses another email. A sign-up cannot sign in before it confirms. Existing accounts set a password by email before they accept an invitation or change their email.
+- `FRONTEND_URL`, a mail server and a running worker are required for sign-ups.
+- `UserRepositoryInterface` and `RefreshTokenRepositoryInterface` have one more method each, and the constructors of `AuthMiddleware`, `LoginUseCase`, `LogoutUseCase`, `RefreshTokenUseCase` and the HTML controllers changed.
+- Someone who lost their mailbox cannot be helped by an administrator through the API.
+- Someone can sign up with the address of another person. If that person opens the confirmation link, both can use the account until its owner resets the password. The email warns against it.
+- `POST /auth/register` still tells that an email is taken.
+- If the answer to a refresh is lost and the client tries again later than 10 seconds, the person must sign in again.
+
+**Migration / rollback impact**
+`Version20270105120000` adds two tables and two columns on `users`, and empties `refresh_tokens`. `down()` suspends sign-ups that were never confirmed, because the earlier version would let them in.
 
 **Date**
 2027-01-01

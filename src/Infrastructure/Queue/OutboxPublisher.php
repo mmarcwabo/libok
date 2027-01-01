@@ -6,9 +6,14 @@ namespace Libok\Infrastructure\Queue;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Libok\Application\Contracts\MailerInterface;
+use Libok\Application\UseCases\Account\ChangeEmailUseCase;
+use Libok\Application\UseCases\Account\ConfirmEmailUseCase;
+use Libok\Application\UseCases\Account\RequestAccountLinkUseCase;
+use Libok\Application\UseCases\Account\SendAccountLinkUseCase;
 use Libok\Application\UseCases\Invitation\InvitationMailing;
 use Libok\Application\UseCases\Invitation\SendInvitationUseCase;
 use Libok\Domain\Entities\OutboxEvent;
+use Libok\Domain\Enums\AccountTokenPurpose;
 use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
 use Libok\Infrastructure\Tenancy\CrossOrganizationCase;
 use Libok\Infrastructure\Tenancy\OrganizationScope;
@@ -25,6 +30,7 @@ final class OutboxPublisher
         private readonly TenantContext $context,
         private readonly CrossOrganizationAccess $crossOrganization,
         private readonly ?SendInvitationUseCase $invitations = null,
+        private readonly ?SendAccountLinkUseCase $accountLinks = null,
     ) {
     }
 
@@ -103,7 +109,10 @@ final class OutboxPublisher
             if (!is_string($email) || !is_string($name) || $email === '' || $name === '') {
                 throw new \InvalidArgumentException('Invalid user.registered outbox payload.');
             }
-            $this->mailer->sendWelcomeNow($email, $name);
+            // The welcome says that the account is ready, so it follows the confirmation.
+            $this->accountLinks === null
+                ? $this->mailer->sendWelcomeNow($email, $name)
+                : $this->accountLinks->toAddress(AccountTokenPurpose::EMAIL_CONFIRMATION, $email);
 
             return;
         }
@@ -119,6 +128,29 @@ final class OutboxPublisher
             return;
         }
 
+        if ($this->accountLinks !== null && $this->dispatchAccountEvent($this->accountLinks, $event->getType(), $payload)) {
+            return;
+        }
+
         throw new \RuntimeException('No publisher for outbox type ' . $event->getType());
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function dispatchAccountEvent(SendAccountLinkUseCase $links, string $type, array $payload): bool
+    {
+        $text = static fn (string $key): string => is_string($payload[$key] ?? null)
+            ? $payload[$key]
+            : throw new \InvalidArgumentException("Invalid {$type} outbox payload.");
+        match ($type) {
+            RequestAccountLinkUseCase::EVENT => $links->toAddress(AccountTokenPurpose::from($text('purpose')), $text('email')),
+            ChangeEmailUseCase::REQUESTED => $links->toNewAddress($text('token_id')),
+            ChangeEmailUseCase::CHANGED => $links->noticeOfChange($text('user_id'), $text('previous_email')),
+            ConfirmEmailUseCase::CONFIRMED => $this->mailer->sendWelcomeNow($text('email'), $text('name')),
+            default => $type = '',
+        };
+
+        return $type !== '';
     }
 }

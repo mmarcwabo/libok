@@ -6,6 +6,7 @@ namespace Libok\Framework\Controllers\Api;
 
 use Libok\Application\Authorization\UserAdministrator;
 use Libok\Application\Pagination\PageQuery;
+use Libok\Application\UseCases\Account\OwnPasswordRequiredException;
 use Libok\Application\UseCases\Invitation\AcceptInvitationUseCase;
 use Libok\Application\UseCases\Invitation\CancelInvitationUseCase;
 use Libok\Application\UseCases\Invitation\CreateInvitationUseCase;
@@ -120,11 +121,14 @@ final class InvitationController extends BaseController
             );
         } catch (SignInRequiredException $e) {
             return $this->error($e->getMessage(), 403, 'invitation.sign_in_required');
+        } catch (OwnPasswordRequiredException $e) {
+            return $this->error($e->getMessage(), 403, 'invitation.own_password_required');
         } catch (\DomainException $e) {
             return $this->error($e->getMessage(), 403);
         } catch (\InvalidArgumentException $e) {
             return $this->invalid($e);
         }
+
         if ($accepted === null) {
             return $this->unusable();
         }

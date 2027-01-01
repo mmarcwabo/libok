@@ -10,7 +10,6 @@ use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\OrganizationRole;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
-use Libok\Infrastructure\Services\JwtService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\Response;
@@ -252,7 +251,7 @@ final class RolesHttpTest extends KernelTestCase
         self::assertSame(403, $this->send('a-owner', 'GET', '/roles', null, "\xFF")->getStatusCode());
         self::assertSame(404, $this->send('platform', 'GET', '/roles', null, "\xFF")->getStatusCode());
         // JSON cannot carry such bytes, a form can.
-        $token = (new JwtService())->issueAccessToken($this->ids['a-owner'], [User::ROLE_MEMBER]);
+        $token = $this->accessToken($this->ids['a-owner'], [User::ROLE_MEMBER]);
         foreach (['role_id', 'name'] as $field) {
             $response = $this->kernelRequest('PATCH', '/api/v1' . $member, [], ['access_token' => $token], [$field => "\xFF"]);
             self::assertSame(400, $response->getStatusCode(), $field);
@@ -319,7 +318,7 @@ final class RolesHttpTest extends KernelTestCase
     /** @param array<string, mixed>|null $json */
     private function send(string $actor, string $method, string $path, ?array $json = null, string $organization = ''): Response
     {
-        $token = (new JwtService())->issueAccessToken($this->ids[$actor], [User::ROLE_MEMBER]);
+        $token = $this->accessToken($this->ids[$actor], [User::ROLE_MEMBER]);
 
         return $this->jsonRequest(
             $method,

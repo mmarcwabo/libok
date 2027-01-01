@@ -9,10 +9,10 @@ use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
 use Libok\Domain\Enums\MembershipStatus;
-use Libok\Infrastructure\Services\JwtService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\TestSession;
 
 /**
  * Organizations "a" and "b" each have an owner, an admin, a manager and a member.
@@ -276,14 +276,14 @@ final class UsersTenancyHttpTest extends KernelTestCase
         session_start();
         try {
             foreach ($screens as [$method, $uri]) {
-                $_SESSION = ['user_id' => $this->ids['a-owner'], 'user_name' => 'a-owner'];
+                $_SESSION = ['user_id' => $this->ids['a-owner'], 'user_name' => 'a-owner', 'session_id' => TestSession::open($this->entityManager()->getConnection(), $this->ids['a-owner'])];
                 $response = $this->kernelRequest($method, $uri, [], [], ['id' => $this->ids['b-member']]);
                 self::assertSame(403, $response->getStatusCode(), $method . ' ' . $uri);
                 self::assertStringNotContainsString('b-member', (string) $response->getContent());
             }
             self::assertInstanceOf(User::class, $this->findUser('b-member@example.test'));
 
-            $_SESSION = ['user_id' => $this->ids['platform'], 'user_name' => 'platform'];
+            $_SESSION = ['user_id' => $this->ids['platform'], 'user_name' => 'platform', 'session_id' => TestSession::open($this->entityManager()->getConnection(), $this->ids['platform'])];
             $allowed = $this->kernelRequest('GET', '/users');
             self::assertSame(200, $allowed->getStatusCode());
             self::assertStringContainsString('b-member@example.test', (string) $allowed->getContent());
@@ -301,7 +301,7 @@ final class UsersTenancyHttpTest extends KernelTestCase
      */
     private function send(string $actor, string $method, string $path, ?array $json = null, string $organization = ''): Response
     {
-        $token = (new JwtService())->issueAccessToken($this->ids[$actor], []);
+        $token = $this->accessToken($this->ids[$actor], []);
 
         return $this->jsonRequest(
             $method,
