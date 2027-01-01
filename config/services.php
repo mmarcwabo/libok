@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\ORMSetup;
 use Libok\Application\Contracts\CacheStoreInterface;
 use Libok\Application\Contracts\JobQueueInterface;
@@ -54,6 +55,7 @@ use Libok\Framework\Middleware\OperatorMiddleware;
 use Libok\Framework\Middleware\RateLimitMiddleware;
 use Libok\Framework\Middleware\TenantResetMiddleware;
 use Libok\Framework\Middleware\TenantResolutionMiddleware;
+use Libok\Framework\Middleware\TransactionMiddleware;
 use Libok\Framework\Middleware\UserAdministrationMiddleware;
 use Libok\Infrastructure\Cache\FilesystemCacheStore;
 use Libok\Infrastructure\Cache\FixedWindowRateLimiter;
@@ -65,11 +67,15 @@ use Libok\Infrastructure\Observability\RequestContext;
 use Libok\Infrastructure\Persistence\DoctrineOutboxWriter;
 use Libok\Infrastructure\Persistence\Filters\TenantFilter;
 use Libok\Infrastructure\Persistence\Listeners\TenantAssignmentSubscriber;
+use Libok\Infrastructure\Persistence\Listeners\TenantReferenceSchemaSubscriber;
+use Libok\Infrastructure\Persistence\MappingFingerprint;
+use Libok\Infrastructure\Persistence\ReopeningEntityManager;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineAuditLogRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationMembershipRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineRefreshTokenRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
+use Libok\Infrastructure\Persistence\TenantConnection;
 use Libok\Infrastructure\Queue\EmailJobHandler;
 use Libok\Infrastructure\Queue\FilesystemJobQueue;
 use Libok\Infrastructure\Queue\JobWorker;
@@ -82,6 +88,8 @@ use Libok\Infrastructure\Services\PasswordService;
 use Libok\Infrastructure\Storage\LocalPrivateStorage;
 use Libok\Infrastructure\Storage\NullMalwareScanner;
 use Libok\Infrastructure\Storage\S3CompatibleStorage;
+use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
+use Libok\Infrastructure\Tenancy\OrganizationScope;
 use Libok\Infrastructure\Tenancy\TenantContext;
 use Psr\Log\LoggerInterface;
 
@@ -111,16 +119,22 @@ if (!function_exists('sharedTenantContext')) {
 }
 
 if (!function_exists('buildEntityManager')) {
-    function buildEntityManager(?TenantContext $tenantContext = null): EntityManagerInterface
+    /**
+     * @param array{user: string, password: string}|null $credentials Defaults to DB_USER and DB_PASSWORD.
+     */
+    function buildEntityManager(?TenantContext $tenantContext = null, ?array $credentials = null): ReopeningEntityManager
     {
         static $memoryEm = null;
+        static $mapping = null;
         $tenantContext ??= sharedTenantContext();
 
-        $paths = [LIBOK_SRC . '/Domain/Entities'];
+        $metadataDriver = new AttributeDriver([LIBOK_SRC . '/Domain/Entities']);
+        // Classes cannot change within a process: once is enough.
+        $mapping ??= MappingFingerprint::of($metadataDriver, [TenantFilter::class]);
         $isTest = strtolower((string) ($_ENV['APP_ENV'] ?? '')) === 'test';
         $isDevMode = $isTest || filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-        $proxyDir = LIBOK_STORAGE . '/cache/proxies';
+        $proxyDir = LIBOK_STORAGE . '/cache/proxies/' . $mapping;
         if (!is_dir($proxyDir) && !mkdir($proxyDir, 0750, true) && !is_dir($proxyDir)) {
             throw new RuntimeException('Unable to create Doctrine proxy directory.');
         }
@@ -133,17 +147,18 @@ if (!function_exists('buildEntityManager')) {
                 throw new RuntimeException('Unable to create Doctrine metadata cache directory.');
             }
             $cache = new Symfony\Component\Cache\Adapter\PhpFilesAdapter(
-                namespace: 'doctrine',
+                // The database type decides how ids are generated.
+                namespace: $mapping . '_' . ($_ENV['DB_DRIVER'] ?? 'pdo_pgsql'),
                 directory: $metaCacheDir,
             );
         }
 
-        $config = ORMSetup::createAttributeMetadataConfiguration(
-            paths: $paths,
+        $config = ORMSetup::createConfiguration(
             isDevMode: $isDevMode,
             proxyDir: $proxyDir,
             cache: $cache,
         );
+        $config->setMetadataDriverImpl($metadataDriver);
         $config->setAutoGenerateProxyClasses(Doctrine\ORM\Proxy\ProxyFactory::AUTOGENERATE_FILE_NOT_EXISTS);
         $config->addFilter('tenant', TenantFilter::class);
 
@@ -151,7 +166,9 @@ if (!function_exists('buildEntityManager')) {
         $sqlitePath = (string) ($_ENV['DB_PATH'] ?? ':memory:');
         $useMemorySqlite = isMemorySqlite();
 
-        if ($useMemorySqlite && $memoryEm instanceof EntityManager && $memoryEm->isOpen()) {
+        if ($useMemorySqlite && $memoryEm instanceof ReopeningEntityManager) {
+            $memoryEm->reopenIfClosed();
+
             return $memoryEm;
         }
 
@@ -173,16 +190,24 @@ if (!function_exists('buildEntityManager')) {
                 'host' => $env('DB_HOST'),
                 'port' => (int) $env('DB_PORT'),
                 'dbname' => $env('DB_NAME'),
-                'user' => $env('DB_USER'),
-                'password' => $env('DB_PASSWORD'),
+                'user' => $credentials['user'] ?? $env('DB_USER'),
+                'password' => $credentials['password'] ?? $env('DB_PASSWORD'),
                 'charset' => $driver === 'pdo_mysql' ? 'utf8mb4' : 'utf8',
             ];
         }
 
         $eventManager = new EventManager();
         $eventManager->addEventSubscriber(new TenantAssignmentSubscriber($tenantContext));
-        $connection = DriverManager::getConnection($connectionParams, $config, $eventManager);
-        $entityManager = new EntityManager($connection, $config, $eventManager);
+        $references = new TenantReferenceSchemaSubscriber();
+        $eventManager->addEventSubscriber($references);
+        $connection = DriverManager::getConnection(
+            $connectionParams + ['wrapperClass' => TenantConnection::class],
+            $config,
+            $eventManager,
+        );
+        $connection->bindTenantContext($tenantContext);
+        $entityManager = new ReopeningEntityManager(new EntityManager($connection, $config, $eventManager));
+        $references->bind($entityManager);
 
         if ($useMemorySqlite) {
             $memoryEm = $entityManager;
@@ -192,13 +217,31 @@ if (!function_exists('buildEntityManager')) {
     }
 }
 
+if (!function_exists('buildMigrationEntityManager')) {
+    /**
+     * For the command line only. On PostgreSQL, migrations use a role of their own.
+     */
+    function buildMigrationEntityManager(): EntityManagerInterface
+    {
+        $credentials = null;
+        if (($_ENV['DB_DRIVER'] ?? 'pdo_pgsql') === 'pdo_pgsql') {
+            $user = (string) ($_ENV['DB_MIGRATION_USER'] ?? '');
+            if ($user === '') {
+                throw new RuntimeException('DB_MIGRATION_USER is required on PostgreSQL. See "Database roles" in README.md.');
+            }
+            $credentials = ['user' => $user, 'password' => (string) ($_ENV['DB_MIGRATION_PASSWORD'] ?? '')];
+        }
+
+        return buildEntityManager(new TenantContext(), $credentials);
+    }
+}
+
 $containerBuilder = new ContainerBuilder();
 $containerBuilder->addDefinitions([
     TenantContext::class => DI\factory(static fn (): TenantContext => sharedTenantContext()),
     EntityManagerInterface::class => DI\factory(
         static fn (TenantContext $tenantContext): EntityManagerInterface => buildEntityManager($tenantContext)
     ),
-    EntityManager::class => DI\get(EntityManagerInterface::class),
     Connection::class => DI\factory(
         static fn (EntityManagerInterface $entityManager): Connection => $entityManager->getConnection()
     ),
@@ -233,13 +276,13 @@ $containerBuilder->addDefinitions([
     IdempotencyMiddleware::class => DI\autowire(),
     OperatorMiddleware::class => DI\autowire(),
     OutboxWriterInterface::class => DI\autowire(DoctrineOutboxWriter::class),
-    JobQueueInterface::class => DI\factory(static function (): JobQueueInterface {
+    JobQueueInterface::class => DI\factory(static function (TenantContext $tenantContext): JobQueueInterface {
         $path = (string) ($_ENV['QUEUE_PATH'] ?? '');
         if ($path === '') {
             $path = LIBOK_STORAGE . '/queue';
         }
 
-        return new FilesystemJobQueue($path);
+        return new FilesystemJobQueue($path, $tenantContext);
     }),
     MailerInterface::class => DI\factory(static function (JobQueueInterface $queue, LoggerInterface $logger): MailerInterface {
         $transport = strtolower((string) ($_ENV['MAIL_TRANSPORT'] ?? 'smtp'));
@@ -254,8 +297,9 @@ $containerBuilder->addDefinitions([
         JobQueueInterface $queue,
         MailerInterface $mailer,
         LoggerInterface $logger,
+        OrganizationScope $scope,
     ): JobWorker {
-        return new JobWorker($queue, [new EmailJobHandler($mailer)], $logger);
+        return new JobWorker($queue, [new EmailJobHandler($mailer)], $logger, $scope);
     }),
     KernelWorker::class => DI\autowire(),
     UserRepositoryInterface::class => DI\autowire(DoctrineUserRepository::class),
@@ -291,6 +335,9 @@ $containerBuilder->addDefinitions([
     FindItemUseCase::class => DI\autowire(),
     UpdateItemUseCase::class => DI\autowire(),
     DeleteItemUseCase::class => DI\autowire(),
+    OrganizationScope::class => DI\autowire(),
+    CrossOrganizationAccess::class => DI\autowire(),
+    TransactionMiddleware::class => DI\autowire(),
     TenantResetMiddleware::class => DI\autowire(),
     TenantResolutionMiddleware::class => DI\autowire(),
     UserAdministrationMiddleware::class => DI\autowire(),

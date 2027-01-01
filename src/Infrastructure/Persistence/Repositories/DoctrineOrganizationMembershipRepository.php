@@ -9,14 +9,17 @@ use Doctrine\ORM\QueryBuilder;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Enums\MembershipStatus;
 use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
+use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
 
 /**
  * Memberships are not covered by TenantFilter, so every query names its organization.
  */
 final class DoctrineOrganizationMembershipRepository implements OrganizationMembershipRepositoryInterface
 {
-    public function __construct(private readonly EntityManagerInterface $entityManager)
-    {
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly CrossOrganizationAccess $crossOrganization,
+    ) {
     }
 
     public function findInOrganization(string $organizationId, string $userId): ?OrganizationMembership
@@ -67,17 +70,7 @@ final class DoctrineOrganizationMembershipRepository implements OrganizationMemb
 
     public function belongsToAnotherOrganization(string $userId, string $organizationId): bool
     {
-        return (int) $this->entityManager->createQueryBuilder()
-            ->select('COUNT(m.id)')
-            ->from(OrganizationMembership::class, 'm')
-            ->where('IDENTITY(m.user) = :user')
-            ->andWhere('IDENTITY(m.organization) <> :organization')
-            ->andWhere('m.status <> :removed')
-            ->setParameter('user', $userId)
-            ->setParameter('organization', $organizationId)
-            ->setParameter('removed', MembershipStatus::REMOVED)
-            ->getQuery()
-            ->getSingleScalarResult() > 0;
+        return $this->crossOrganization->accountIsUsedElsewhere($userId, $organizationId);
     }
 
     public function save(OrganizationMembership $membership): void

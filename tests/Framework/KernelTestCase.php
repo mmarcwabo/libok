@@ -11,7 +11,6 @@ use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
 use Libok\Framework\Core\Application;
-use Libok\Infrastructure\Persistence\PlatformSql;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -75,8 +74,15 @@ abstract class KernelTestCase extends TestCase
         $entityManager->clear();
     }
 
+    /**
+     * To prepare and inspect data. On PostgreSQL it bypasses the policies that the
+     * application under test is subject to.
+     */
     protected function entityManager(): EntityManagerInterface
     {
+        if (!isMemorySqlite()) {
+            return PostgreSqlFixtures::entityManager();
+        }
         $container = require dirname(__DIR__, 2) . '/config/services.php';
 
         return $container->get(EntityManagerInterface::class);
@@ -100,25 +106,23 @@ abstract class KernelTestCase extends TestCase
             require_once dirname(__DIR__, 2) . '/config/bootstrap.php';
         }
 
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-        /** @var EntityManagerInterface $entityManager */
-        $entityManager = $container->get(EntityManagerInterface::class);
-        if (!isMemorySqlite() && !str_ends_with((string) ($_ENV['DB_NAME'] ?? ''), '_test')) {
-            self::fail('Tests drop every table: DB_NAME must end with _test.');
+        require_once dirname(__DIR__, 2) . '/config/services.php';
+        if (!isMemorySqlite()) {
+            if (!str_ends_with((string) ($_ENV['DB_NAME'] ?? ''), '_test')) {
+                self::fail('Tests drop every table: DB_NAME must end with _test.');
+            }
+            PostgreSqlFixtures::reset();
+
+            return $this->entityManager();
         }
+        $entityManager = $this->entityManager();
         $connection = $entityManager->getConnection();
         while ($connection->isTransactionActive()) {
             $connection->rollBack();
         }
         $tool = new SchemaTool($entityManager);
         $metadata = $entityManager->getMetadataFactory()->getAllMetadata();
-        if (PlatformSql::isPostgreSQL($connection->getDatabasePlatform())) {
-            // dropSchema() fails on a migrated database: its foreign keys have other names.
-            $connection->executeStatement('DROP SCHEMA public CASCADE');
-            $connection->executeStatement('CREATE SCHEMA public');
-        } else {
-            $tool->dropSchema($metadata);
-        }
+        $tool->dropSchema($metadata);
         $tool->createSchema($metadata);
         $entityManager->clear();
 

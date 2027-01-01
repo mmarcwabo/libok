@@ -75,3 +75,35 @@ Date query parameters must be typed `datetimetz_immutable`.
 
 **Date**
 2027-01-01
+
+## ADR-003 - The database isolates organizations
+
+**Status:** Accepted (owner, 2027-01-01)
+
+**Context**
+Only PHP separated organizations. One forgotten condition, or one raw query, showed every organization's rows (LB-03). Audit entries did not record an organization (LB-05).
+
+**Decision**
+- PostgreSQL row-level security, enabled and forced, on every table with an `organization_id`. The PHP filter stays as the first barrier.
+- The application connects with a role that owns nothing. Migrations use another role.
+- The organization is a setting local to the transaction, so nothing survives a commit, an error or a reused connection. Each API request is one transaction.
+- References between tenant tables include the organization. A trigger refuses to move a row.
+- Work across organizations has three named cases, each with its own narrow policy. There is no "see everything" setting.
+- Audit entries are saved in the transaction of the change, and the application cannot edit or delete them.
+
+**Alternatives considered**
+A setting for the whole connection: simpler, but it leaks to the next request after an error or through a connection pool. A database or schema per organization: stronger, but heavy to migrate and operate. A bypass role for the worker: one mistake there would show everything.
+
+**Consequences**
+- Tenant rows are visible only inside a transaction.
+- If the audit entry cannot be saved, the request fails. Before, the change was kept without one.
+- A request that does not answer 2xx saves nothing. A 4xx answer is no longer stored for its idempotency key, so a retry runs again.
+- Idempotency runs after sign-in and organization checks. A replay therefore needs a valid session.
+- Code that builds `AuditLogService`, `OutboxPublisher`, `DoctrineOutboxWriter`, `AuthMiddleware`, `TenantResolutionMiddleware`, `TenantResetMiddleware` or `DoctrineOrganizationMembershipRepository` by hand must pass the new arguments. `JobQueueInterface::dispatch()` has a new optional argument, which other implementations must add.
+- MySQL and SQLite get the structure, not the barrier.
+
+**Migration / rollback impact**
+`Version20270102120000` needs both roles (`database/roles.sql`) and stops, changing nothing, if an item has no valid organization. It locks the tenant tables: plan a short window. `down()` is provided, except on SQLite. It removes the policies and drops `item_notes` and the organization of audit entries.
+
+**Date**
+2027-01-01

@@ -11,11 +11,16 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(name: 'idx_audit_logs_user_id', columns: ['user_id'])]
 #[ORM\Index(name: 'idx_audit_logs_action', columns: ['action'])]
 #[ORM\Index(name: 'idx_audit_logs_created_at', columns: ['created_at'])]
+#[ORM\Index(name: 'idx_audit_logs_organization_created_at', columns: ['organization_id', 'created_at'])]
 class AuditLog
 {
     #[ORM\Id]
     #[ORM\Column(type: 'string', length: 36)]
     private string $id;
+
+    /** Null for what happens outside any organization, such as a sign-in. */
+    #[ORM\Column(name: 'organization_id', type: 'string', length: 36, nullable: true)]
+    private ?string $organizationId = null;
 
     #[ORM\Column(name: 'user_id', type: 'string', length: 36, nullable: true)]
     private ?string $userId = null;
@@ -39,7 +44,7 @@ class AuditLog
     #[ORM\Column(name: 'user_agent', type: 'text', nullable: true)]
     private ?string $userAgent = null;
 
-    #[ORM\Column(name: 'request_id', type: 'string', length: 64, nullable: true)]
+    #[ORM\Column(name: 'request_id', type: 'string', length: 128, nullable: true)]
     private ?string $requestId = null;
 
     #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
@@ -53,6 +58,16 @@ class AuditLog
     public function setId(string $id): void
     {
         $this->id = $id;
+    }
+
+    public function getOrganizationId(): ?string
+    {
+        return $this->organizationId;
+    }
+
+    public function recordInOrganization(?string $organizationId): void
+    {
+        $this->organizationId = $organizationId;
     }
 
     public function getUserId(): ?string
@@ -152,6 +167,7 @@ class AuditLog
     {
         return [
             'id' => $this->id,
+            'organization_id' => $this->organizationId,
             'user_id' => $this->userId,
             'action' => $this->action,
             'object_type' => $this->objectType,

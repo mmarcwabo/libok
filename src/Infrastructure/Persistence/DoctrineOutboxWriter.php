@@ -7,11 +7,15 @@ namespace Libok\Infrastructure\Persistence;
 use Doctrine\ORM\EntityManagerInterface;
 use Libok\Application\Contracts\OutboxWriterInterface;
 use Libok\Domain\Entities\OutboxEvent;
+use Libok\Infrastructure\Tenancy\CrossOrganizationCase;
+use Libok\Infrastructure\Tenancy\TenantContext;
 
 final class DoctrineOutboxWriter implements OutboxWriterInterface
 {
-    public function __construct(private readonly EntityManagerInterface $entityManager)
-    {
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly TenantContext $context,
+    ) {
     }
 
     public function append(
@@ -24,9 +28,18 @@ final class DoctrineOutboxWriter implements OutboxWriterInterface
             throw new \InvalidArgumentException('Invalid outbox event type.');
         }
 
+        $organizationId ??= $this->context->getOrganizationId();
         $event = new OutboxEvent($type, $payload, $aggregateId, $organizationId);
-        $this->entityManager->persist($event);
-        $this->entityManager->flush();
+        $organizationId = $event->getOrganizationId();
+        $save = function () use ($event): void {
+            $this->entityManager->persist($event);
+            $this->entityManager->flush();
+        };
+        if ($organizationId === null) {
+            $this->context->during(CrossOrganizationCase::ACCOUNT_EVENT, $save);
+        } else {
+            $save();
+        }
 
         return $event->getId();
     }

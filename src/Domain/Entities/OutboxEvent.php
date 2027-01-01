@@ -69,7 +69,7 @@ class OutboxEvent
         $this->type = $type;
         $this->payload = $payload;
         $this->aggregateId = $aggregateId;
-        $this->organizationId = $organizationId;
+        $this->organizationId = $organizationId === '' ? null : $organizationId;
         $this->status = self::STATUS_PENDING;
         $this->attempts = 0;
         $this->maxAttempts = 5;
@@ -153,7 +153,7 @@ class OutboxEvent
 
     public function markFailed(\Throwable $error): void
     {
-        $this->lastError = substr($error::class . ': ' . $error->getMessage(), 0, 2000);
+        $this->lastError = mb_scrub(substr($error::class . ': ' . $error->getMessage(), 0, 2000), 'UTF-8');
         if ($this->attempts >= $this->maxAttempts) {
             $this->status = self::STATUS_FAILED;
 

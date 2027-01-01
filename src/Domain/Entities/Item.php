@@ -10,6 +10,7 @@ use Ramsey\Uuid\Uuid;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'items')]
+#[ORM\UniqueConstraint(name: 'uniq_items_organization_id', columns: ['organization_id', 'id'])]
 #[ORM\Index(name: 'idx_items_organization_created_at', columns: ['organization_id', 'created_at'])]
 class Item
 {

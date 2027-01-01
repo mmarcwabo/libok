@@ -19,6 +19,10 @@
         <testsuite name="Infrastructure">
             <directory>tests/Infrastructure</directory>
         </testsuite>
+        <!-- Isolation by the database itself. Not in phpunit.xml.dist: SQLite has none. -->
+        <testsuite name="PostgreSQL">
+            <directory>tests/PostgreSQL</directory>
+        </testsuite>
     </testsuites>
     <php>
         <env name="APP_ENV" value="test" force="true"/>
@@ -29,8 +33,15 @@
         <env name="DB_HOST" value="127.0.0.1"/>
         <env name="DB_PORT" value="5432"/>
         <env name="DB_NAME" value="libok_test"/>
-        <env name="DB_USER" value="libok"/>
-        <env name="DB_PASSWORD" value="libok"/>
+        <!-- The application role, under test. -->
+        <env name="DB_USER" value="libok_app"/>
+        <env name="DB_PASSWORD" value="libok_app"/>
+        <!-- Runs the migrations. -->
+        <env name="DB_MIGRATION_USER" value="libok_owner"/>
+        <env name="DB_MIGRATION_PASSWORD" value="libok_owner"/>
+        <!-- A superuser of the test server: resets the schema, prepares and inspects data. -->
+        <env name="DB_FIXTURE_USER" value="postgres"/>
+        <env name="DB_FIXTURE_PASSWORD" value="postgres"/>
         <env name="CORS_ORIGIN" value="http://localhost:3000" force="true"/>
         <env name="STORAGE_PATH" value="storage/test" force="true"/>
         <env name="PUBLIC_STORAGE_PATH" value="storage/test/public" force="true"/>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Infrastructure\Queue;
 
+use Libok\Domain\Entities\OutboxEvent;
 use Libok\Infrastructure\Queue\FilesystemJobQueue;
 use PHPUnit\Framework\TestCase;
 
@@ -36,6 +37,20 @@ final class FilesystemJobQueueTest extends TestCase
         $queue->complete($id);
         self::assertNull($queue->claim());
         self::assertFileExists($this->directory . DIRECTORY_SEPARATOR . 'completed' . DIRECTORY_SEPARATOR . $id . '.json');
+    }
+
+    public function testAnErrorMessageThatIsNotTextDoesNotStopTheWorker(): void
+    {
+        $error = new \RuntimeException("caf\xe9 " . str_repeat("\u{e9}", 1500));
+        $queue = new FilesystemJobQueue($this->directory);
+        $id = $queue->dispatch('email.send', []);
+        self::assertNotNull($queue->claim());
+        $queue->fail($id, 1, 2, $error);
+        self::assertCount(1, glob($this->directory . '/pending/*.json') ?: []);
+
+        $event = new OutboxEvent('unknown', []);
+        $event->markFailed($error);
+        self::assertTrue(mb_check_encoding((string) $event->getLastError(), 'UTF-8'));
     }
 
     public function testFailRetriesThenMovesToDead(): void

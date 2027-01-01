@@ -122,7 +122,7 @@ paths:
         "200":
           description: Dependencies are ready
         "503":
-          description: Database or storage is down
+          description: Database or storage is down, or the database role can bypass row-level security
           content:
             application/json:
               schema:

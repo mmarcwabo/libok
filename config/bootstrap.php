@@ -38,6 +38,8 @@ $mirrorKeys = array_merge($requiredEnv, [
     'DB_NAME',
     'DB_USER',
     'DB_PASSWORD',
+    'DB_MIGRATION_USER',
+    'DB_MIGRATION_PASSWORD',
     'DB_PATH',
     'FRONTEND_URL',
     'LOG_DESTINATION',

@@ -98,13 +98,13 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: libok
-          POSTGRES_PASSWORD: libok
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: libok_test
         ports:
         - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U libok -d libok_test"
+          --health-cmd "pg_isready -U postgres -d libok_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -118,8 +118,12 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: "5432"
       DB_NAME: libok_test
-      DB_USER: libok
-      DB_PASSWORD: libok
+      DB_USER: libok_app
+      DB_PASSWORD: libok_app
+      DB_MIGRATION_USER: libok_owner
+      DB_MIGRATION_PASSWORD: libok_owner
+      DB_FIXTURE_USER: postgres
+      DB_FIXTURE_PASSWORD: postgres
       LOG_DESTINATION: php://stderr
       JWT_SECRET: libok-test-jwt-secret-32-bytes!!
 
@@ -145,7 +149,19 @@ jobs:
     - name: Install dependencies
       run: composer install --prefer-dist --no-progress
 
-    # Before the tests, which drop and recreate the tables from the mapping.
+    - name: Create the database roles
+      env:
+        PGHOST: 127.0.0.1
+        PGUSER: postgres
+        PGPASSWORD: postgres
+        PGDATABASE: libok_test
+      run: |
+        psql -v owner="$DB_MIGRATION_USER" -v app="$DB_USER" -f database/roles.sql
+        psql -v ON_ERROR_STOP=1 \
+          -c "ALTER ROLE $DB_MIGRATION_USER PASSWORD '$DB_MIGRATION_PASSWORD'" \
+          -c "ALTER ROLE $DB_USER PASSWORD '$DB_PASSWORD'"
+
+    # Before the tests, which drop the schema and migrate again.
     - name: Migrate and validate schema against the database
       run: |
         mkdir -p storage

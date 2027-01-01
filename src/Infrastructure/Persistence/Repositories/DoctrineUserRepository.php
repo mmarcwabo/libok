@@ -11,22 +11,18 @@ use Libok\Domain\Repositories\UserRepositoryInterface;
 
 class DoctrineUserRepository implements UserRepositoryInterface
 {
-    /** @var EntityRepository<User> */
-    private readonly EntityRepository $repository;
-
     public function __construct(private readonly EntityManagerInterface $entityManager)
     {
-        $this->repository = $this->entityManager->getRepository(User::class);
     }
 
     public function findById(string $id): ?User
     {
-        return $this->repository->find($id);
+        return $this->repository()->find($id);
     }
 
     public function findByEmail(string $email): ?User
     {
-        return $this->repository->findOneBy(['email' => $email]);
+        return $this->repository()->findOneBy(['email' => $email]);
     }
 
     /**
@@ -34,7 +30,7 @@ class DoctrineUserRepository implements UserRepositoryInterface
      */
     public function findAll(): array
     {
-        return $this->repository->findAll();
+        return $this->repository()->findAll();
     }
 
     public function paginate(int $page, int $perPage, string $sortField, string $direction): array
@@ -79,5 +75,13 @@ class DoctrineUserRepository implements UserRepositoryInterface
     {
         $this->entityManager->remove($user);
         $this->entityManager->flush();
+    }
+
+    /**
+     * @return EntityRepository<User>
+     */
+    private function repository(): EntityRepository
+    {
+        return $this->entityManager->getRepository(User::class);
     }
 }
