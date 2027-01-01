@@ -12,6 +12,6 @@ echo $application->handle(Request::create(
     $uri,
     $method,
     cookies: array_filter(['access_token' => $token, 'refresh_token' => $argv[5] ?? '']),
-    server: ['CONTENT_TYPE' => 'application/json'],
+    server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ORIGIN' => 'http://localhost'],
     content: $json,
 ))->getStatusCode();

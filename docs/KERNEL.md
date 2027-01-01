@@ -101,7 +101,7 @@ An unknown, used, replaced or expired link gets 404 `account.link_unusable`. No 
 
 **Sign-up.** Until the email is confirmed, signing in with the right password answers 403 `auth.email_not_confirmed`. `POST /auth/email/resend` sends the link again. Accounts created by `POST /users` or an invitation, and those from before this version, have nothing to confirm.
 
-**Forgotten password.** `POST /auth/password/forgot` always gives the same answer, with or without an account. A reset ends every session, confirms the email and cancels a pending change of email. At most 3 emails an hour are sent to an address; requests beyond that send nothing, and the caller is not told.
+**Forgotten password.** `POST /auth/password/forgot` always gives the same answer, with or without an account. A reset ends every session, confirms the email and cancels a pending change of email. At most 3 of these emails an hour are sent to an address, and 3 of each other kind, so one kind cannot use up another; requests beyond that send nothing, and the caller is not told.
 
 **Change of password or email.** `POST /me/password` and `POST /me/email` need the current password (403 `account.wrong_password`). A new password ends the other sessions. A new email counts once its link is opened by the same person, signed in; the previous address is told.
 
@@ -114,9 +114,26 @@ An unknown, used, replaced or expired link gets 404 `account.link_unusable`. No 
 - In code, lock the account (`findForUpdate`) before changing its sessions or links.
 - To keep something although the request is refused, put a callable in the request attribute `TransactionMiddleware::AFTER_REFUSAL`.
 
-Limits count requests by `REMOTE_ADDR`. Behind a reverse proxy every visitor has the address of the proxy and shares one limit (10 sign-ups in 15 minutes), unless the web server sets `REMOTE_ADDR` to the address of the visitor.
-
 To change the texts, language or addresses of the emails, bind another `AccountMailerInterface` in `config/services.php`.
+
+## Protection of sign-in and requests
+
+**Origin.** A request that changes something and carries cookies must say that it comes from this site, `CORS_ORIGIN`, `APP_URL` or `FRONTEND_URL`, otherwise it gets 403 `http.origin_refused`. Browsers say it by themselves. A script that uses the cookies must add an `Origin` header. Without cookies, a request that states no origin goes on, so webhooks work; one that states another site is refused. New groups of routes need the `origin` middleware.
+
+**Guessed passwords.** After 10 failed sign-ins for one email within 15 minutes, from any addresses, sign-in for it pauses for 15 minutes: 429 `auth.sign_in_paused`. The 15 minutes start with the first failure. An email without an account gets the same answer. Anyone can cause a pause, so it does not touch sessions already open, and a password reset ends it. `security.sign_in_paused` in the audit log names the email and the last address.
+
+| Limit, per 15 minutes | Counted by |
+|---|---|
+| 20 sign-ins, 20 refreshes | Address |
+| 10 registrations, and 10 of each password, email or invitation link route | Address |
+| 10 checks of the current password | Account |
+| 100 uploads | Person |
+
+`/api` and `/api/v1` share their counts. Each IPv6 address counts by itself, although one visitor may have many.
+
+**Behind a proxy**, set `TRUSTED_PROXIES` to its addresses or ranges. Limits, sessions and the audit log then see the visitor, from `X-Forwarded-For`, and `X-Forwarded-Proto` is believed. Without it every visitor has the address of the proxy and shares its limits. Never list an address that visitors can use themselves: they could claim any other. The proxy must drop headers with underscores such as `X_Forwarded_For`, which PHP reads as the real one (nginx does by default). `X-Forwarded-Host` is never believed, so a proxy must pass the `Host` of the visitor, or `APP_URL` must be set.
+
+Counts are in `storage/cache/app`. Several web servers count separately until `CacheStoreInterface` is bound to a cache they share; each one added multiplies the limits.
 
 ## Tenant-safe lookups
 

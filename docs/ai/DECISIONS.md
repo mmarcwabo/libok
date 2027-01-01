@@ -204,3 +204,38 @@ A list of refused access tokens: it needs the same query and a clean-up. Short a
 
 **Date**
 2027-01-01
+
+---
+
+## ADR-007 - Origin check, pause of sign-in and trusted proxies
+
+**Status:** Accepted (owner, 2027-01-02)
+
+**Context**
+Only `SameSite` cookies kept other websites from sending changes. Sign-in was limited by address alone, so one account could be guessed from many addresses, while an office behind one address was blocked after 5 tries (LB-08).
+
+**Decision**
+- Compare `Origin` (or `Referer` when it is missing or hidden) with this site and the configured ones. No token in forms: the front end is on another origin, and there is nothing to keep in step.
+- Without cookies, another origin is still refused: a site could otherwise sign a visitor in to an account of the attacker.
+- Count failures by email, before the password is checked, whether or not an account exists. Both cases do the same work, including the audit entry.
+- A pause stops everyone, also with the right password: another answer would confirm a guess.
+- The limit per address goes from 5 to 20.
+- Believe `X-Forwarded-For` and `X-Forwarded-Proto` only from `TRUSTED_PROXIES`, empty by default.
+
+**Alternatives considered**
+Locking the account in the database until an administrator acts: a weapon against colleagues. Counting by email and address together: many addresses would stay unlimited. A captcha: an outside service.
+
+**Consequences**
+- Breaking: scripts that use the cookies must send `Origin` for every change.
+- Breaking: with `APP_ENV=production` the HTML screens need HTTPS, as the API already did.
+- A path such as `//x/login` no longer reaches a route, and OPTIONS no longer runs a handler.
+- Anyone who knows an email can delay a new sign-in by 15 minutes, again and again. The person can use the password link, at most 3 times an hour.
+- A successful sign-in forgets the failures before it, so someone can guess 9 passwords between two sign-ins of the owner.
+- Counters are lost when the cache is cleared, and are separate on each web server.
+- `LoginUserUseCase` needs two more arguments.
+
+**Migration / rollback impact**
+None.
+
+**Date**
+2027-01-02

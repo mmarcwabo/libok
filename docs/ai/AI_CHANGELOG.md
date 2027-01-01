@@ -236,7 +236,42 @@ PASS WITH CONDITIONS. Links, sessions, stolen tokens, simultaneous requests and 
 ADR-006
 
 **Known limitations**
-MySQL and a real mail server are not tested. An outage of the mail server longer than the retries loses the email: it must be asked for again. Rate limits count `/api` and `/api/v1` separately, as before.
+MySQL and a real mail server are not tested. An outage of the mail server longer than the retries loses the email: it must be asked for again.
 
 **Follow-up**
 Step 5b: origin check, sign-in lockout, remaining rate limits.
+
+### 2027-01-02 - Origin check, pause of sign-in and limits (LB-08)
+
+**Task**
+Refuse changes sent by other websites, slow down guessed passwords, and count visitors correctly behind a proxy.
+
+**Components affected**
+Route groups, sign-in of the API and of the HTML screens, rate limits, `TRUSTED_PROXIES`, HTML session cookie.
+
+**Behavior changed**
+See `docs/KERNEL.md`, "Protection of sign-in and requests", and the consequences in ADR-007.
+
+**Database**
+None
+
+**Dependencies**
+None
+
+**Tests**
+SQLite and PostgreSQL: 14 stated origins, every changing route, many addresses against one account, unknown emails, reset during a pause, HTML sign-in, forged proxy headers, limits on emails and uploads.
+
+**Security review**
+Separate verifier, see below
+
+**Verifier**
+PASS WITH CONDITIONS. Fixed, each with a test: `//x/login` had a limit of its own, an OPTIONS request ran the handler of an HTML route, the HTML session cookie could lose `Secure` or `SameSite=Strict`, and a simultaneous try could slip past a new pause. The fixes were not reviewed again.
+
+**Architecture**
+ADR-007
+
+**Known limitations**
+Counters are per web server. Not tested behind a real proxy. Another site can sign someone out of the HTML screens, because `/logout` is a GET.
+
+**Follow-up**
+Step 5c: two-factor sign-in.

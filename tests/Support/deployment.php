@@ -44,7 +44,7 @@ $response = $application->handle(Request::create(
     '/api/v1/items',
     'POST',
     cookies: ['access_token' => $token],
-    server: ['CONTENT_TYPE' => 'application/json', 'HTTP_X_ORGANIZATION' => $organization->getId()],
+    server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ORIGIN' => 'http://localhost', 'HTTP_X_ORGANIZATION' => $organization->getId()],
     content: '{"title":"After the deployment"}',
 ));
 $audited = $scope->run($organization->getId(), static fn () => $em->getConnection()->transactional(

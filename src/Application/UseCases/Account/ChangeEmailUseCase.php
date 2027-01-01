@@ -6,6 +6,7 @@ namespace Libok\Application\UseCases\Account;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Libok\Application\Contracts\OutboxWriterInterface;
+use Libok\Application\Contracts\RateLimiterInterface;
 use Libok\Domain\Entities\AccountToken;
 use Libok\Domain\Enums\AccountTokenPurpose;
 use Libok\Domain\Repositories\AccountTokenRepositoryInterface;
@@ -24,6 +25,7 @@ final class ChangeEmailUseCase
         private readonly UserRepositoryInterface $users,
         private readonly AccountTokenRepositoryInterface $tokens,
         private readonly OutboxWriterInterface $outbox,
+        private readonly RateLimiterInterface $limiter,
         private readonly EntityManagerInterface $entityManager,
     ) {
     }
@@ -46,6 +48,11 @@ final class ChangeEmailUseCase
             }
             if ($this->users->findByEmail($email) !== null) {
                 throw new \InvalidArgumentException('User with this email already exists.');
+            }
+            // The address may belong to someone who did not ask for anything.
+            $emails = $this->limiter->consume('account-link:' . AccountTokenPurpose::EMAIL_CHANGE->value . ":{$email}", RequestAccountLinkUseCase::PER_EMAIL, RequestAccountLinkUseCase::WINDOW);
+            if (!$emails->allowed) {
+                throw new TooManyAttemptsException($emails->retryAfter);
             }
             $token = new AccountToken($user, AccountTokenPurpose::EMAIL_CHANGE, $email);
             $this->tokens->replace($token);

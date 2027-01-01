@@ -44,8 +44,10 @@ curl http://localhost:8000/api/v1/health/live
 curl http://localhost:8000/api/v1/health/ready
 curl -c cookies.txt -H "Content-Type: application/json" -d "{\"name\":\"Ada\",\"email\":\"ada@example.test\",\"password\":\"password123\"}" http://localhost:8000/api/v1/auth/register
 php bin/libok worker --once   # sends the confirmation link: open it, or send its token to /auth/email/confirm
-curl -b cookies.txt -c cookies.txt -H "Content-Type: application/json" -d "{\"email\":\"ada@example.test\",\"password\":\"password123\"}" http://localhost:8000/api/v1/auth/login
+curl -c cookies.txt -H "Content-Type: application/json" -d "{\"email\":\"ada@example.test\",\"password\":\"password123\"}" http://localhost:8000/api/v1/auth/login
 curl -b cookies.txt http://localhost:8000/api/v1/me
+# A change with cookies must say where it comes from, as browsers do:
+curl -b cookies.txt -X POST -H "Origin: http://localhost:8000" http://localhost:8000/api/v1/auth/logout
 ```
 
 Mail is written to the outbox on register. A worker sends it through `MAIL_*`, with links to `FRONTEND_URL`. A new account cannot sign in before its email is confirmed, so in development use a local mail catcher such as Mailpit (`MAIL_PORT=1025`):
@@ -87,6 +89,8 @@ There is no cache to clear. Doctrine's caches in `storage/cache/doctrine` and `s
 Accounts and sessions, when coming from a version before `user_sessions`:
 
 - Everyone signs in again once.
+- Scripts that use the cookies must send an `Origin` header for every change.
+- Behind a reverse proxy, set `TRUSTED_PROXIES`.
 - Set `FRONTEND_URL` and `MAIL_*`, and keep a worker running: new sign-ups must confirm their email. Existing accounts need not.
 - Existing accounts must choose a password through "forgotten password" before they accept an invitation or change their email.
 - Add the three pages that receive links to your front end: see "Accounts and sessions" in [docs/KERNEL.md](docs/KERNEL.md).

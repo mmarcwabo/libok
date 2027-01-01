@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Default: 10 requests per 15 minutes per IP.
+ * Default: 10 requests per 15 minutes per address and route. See TRUSTED_PROXIES.
  */
 class RateLimitMiddleware implements MiddlewareInterface
 {
@@ -23,8 +23,7 @@ class RateLimitMiddleware implements MiddlewareInterface
 
     public function process(Request $request, callable $next): Response
     {
-        $ip = $this->resolveIp($request);
-        $result = $this->limiter->consume($ip . ':' . $request->getPathInfo(), $this->maxAttempts, $this->windowSeconds);
+        $result = $this->limiter->consume($this->key($request), $this->maxAttempts, $this->windowSeconds);
         if (!$result->allowed) {
             return $this->tooManyRequests($result->retryAfter);
         }
@@ -35,9 +34,12 @@ class RateLimitMiddleware implements MiddlewareInterface
         return $response;
     }
 
-    private function resolveIp(Request $request): string
+    protected function key(Request $request): string
     {
-        return (string) $request->server->get('REMOTE_ADDR', 'unknown');
+        // '/api' and '/api/v1' are the same routes.
+        $path = preg_replace('#^/api/v1/#', '/api/', $request->getPathInfo());
+
+        return ($request->getClientIp() ?? 'unknown') . ':' . $path;
     }
 
     private function tooManyRequests(int $retryAfter): Response
