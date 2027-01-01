@@ -26,6 +26,7 @@ final class UsersApiTest extends KernelTestCase
             'email' => 'member-users@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('member-users@example.test');
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => 'member-users@example.test',
             'password' => 'password123',
@@ -95,6 +96,7 @@ final class UsersApiTest extends KernelTestCase
             'email' => $email,
             'password' => 'password123',
         ]);
+        $this->confirmEmail($email);
 
         $container = require dirname(__DIR__, 2) . '/config/services.php';
         /** @var EntityManagerInterface $entityManager */

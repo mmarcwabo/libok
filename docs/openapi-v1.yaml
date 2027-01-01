@@ -212,13 +212,14 @@ components:
             enum: [super_admin, admin, manager, member]
     UserUpdate:
       type: object
-      description: In an organization, omitted fields keep their value. Without one, name and email are required.
+      description: In an organization, omitted fields keep their value. Without one, name is required.
       properties:
         name:
           type: string
         email:
           type: string
           format: email
+          description: May be sent unchanged. Only the person can change it, with POST /me/email.
         role:
           $ref: "#/components/schemas/OrganizationRole"
         role_id:
@@ -249,12 +250,15 @@ paths:
   /auth/register:
     post:
       summary: Register a member
+      description: The email must be confirmed before the first sign-in.
       security: []
       responses:
         "201":
           description: Created
         "409":
           description: Email already exists
+        "429":
+          description: Rate limited
   /auth/login:
     post:
       summary: Login and set HttpOnly cookies
@@ -264,6 +268,8 @@ paths:
           description: Session started
         "401":
           description: Invalid credentials
+        "403":
+          description: Right password, but the email is not confirmed yet (auth.email_not_confirmed)
         "429":
           description: Rate limited
   /auth/refresh:
@@ -274,14 +280,107 @@ paths:
         "200":
           description: Session refreshed
         "401":
-          description: Refresh token missing or revoked
+          description: Refresh token missing, expired, or used twice. In the last case the session is ended
+        "409":
+          description: Another request just renewed the session (auth.session_just_renewed). Keep the cookies
   /auth/logout:
     post:
-      summary: Revoke refresh token and clear cookies
+      summary: End the session and clear cookies
       security: []
       responses:
         "200":
           description: Logged out
+  /auth/password/forgot:
+    post:
+      summary: Ask for a link to choose a new password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Always the same answer, with or without an account
+        "400":
+          description: Invalid email
+        "429":
+          description: Rate limited
+  /auth/password/reset:
+    post:
+      summary: Choose a new password with the link
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        "200":
+          description: Changed. Every session is ended, and nobody is signed in
+        "400":
+          description: Password too short
+        "404":
+          description: Unknown, used, replaced or expired link (account.link_unusable)
+        "429":
+          description: Rate limited
+  /auth/email/resend:
+    post:
+      summary: Send the confirmation link again
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Always the same answer, with or without an account
+        "400":
+          description: Invalid email
+        "429":
+          description: Rate limited
+  /auth/email/confirm:
+    post:
+      summary: Confirm the email of a new sign-up
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        "200":
+          description: Confirmed. Nobody is signed in
+        "404":
+          description: Unknown, used, replaced or expired link (account.link_unusable)
+        "429":
+          description: Rate limited
   /me:
     get:
       summary: Current authenticated user
@@ -298,6 +397,118 @@ paths:
           description: OK
         "401":
           description: Missing or expired access cookie
+  /me/password:
+    post:
+      summary: Change the password and end the other sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, password]
+              properties:
+                current_password:
+                  type: string
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        "200":
+          description: Changed
+        "400":
+          description: Password too short
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Wrong current password (account.wrong_password)
+        "429":
+          description: Rate limited
+  /me/email:
+    post:
+      summary: Ask for another email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, current_password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                current_password:
+                  type: string
+      responses:
+        "202":
+          description: A link was sent to the new address
+        "400":
+          description: Invalid email
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Wrong current password (account.wrong_password), or a password not chosen by its owner (account.own_password_required)
+        "409":
+          description: Email already exists
+        "429":
+          description: Rate limited
+  /me/email/confirm:
+    post:
+      summary: Confirm the new email with the link, as the same person
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        "200":
+          description: Changed
+        "401":
+          description: Missing or expired access cookie
+        "404":
+          description: Unusable link, or link of another account (account.link_unusable)
+        "409":
+          description: Someone else took this email
+        "429":
+          description: Rate limited
+  /me/sessions:
+    get:
+      summary: Sessions of the caller, the last used first
+      responses:
+        "200":
+          description: Id, device, address, dates, and whether it is the current one
+        "401":
+          description: Missing or expired access cookie
+    delete:
+      summary: End every session but the current one
+      responses:
+        "204":
+          description: Ended at once
+        "401":
+          description: Missing or expired access cookie
+  /me/sessions/{id}:
+    delete:
+      summary: End one session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Ended at once
+        "401":
+          description: Missing or expired access cookie
+        "404":
+          description: Unknown, or of someone else
   /me/organizations:
     get:
       summary: Organizations the caller can name in X-Organization
@@ -439,11 +650,9 @@ paths:
         "400":
           description: Invalid input
         "403":
-          description: Target of equal or higher rank, role refused, or account used elsewhere
+          description: Another email, target of equal or higher rank, role refused, or account used elsewhere
         "404":
           description: Unknown id, or user of another organization
-        "409":
-          description: Email already exists
     delete:
       summary: End a membership of the current organization
       description: The account is kept. A platform administrator who sends no X-Organization header deletes the account.
@@ -626,7 +835,7 @@ paths:
         "401":
           description: Expired access cookie
         "403":
-          description: Sign in with the invited email first (invitation.sign_in_required), or suspended in this organization
+          description: Sign in with the invited email first (invitation.sign_in_required), choose your own password first (invitation.own_password_required), or suspended in this organization
         "404":
           description: Same as lookup
         "409":

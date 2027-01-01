@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Libok\Framework\Controllers\Api\AccountController;
+use Libok\Framework\Controllers\Api\AccountSecurityController;
 use Libok\Framework\Controllers\Api\AuthController;
 use Libok\Framework\Controllers\Api\InvitationController;
 use Libok\Framework\Controllers\Api\ItemController;
@@ -20,12 +21,24 @@ return static function (Router $router): void {
     };
 
     $register = static function (Router $r): void {
-        $r->post('/auth/register', [AuthController::class, 'register'], ['idempotency']);
+        $r->post('/auth/register', [AuthController::class, 'register'], ['ratelimit', 'idempotency']);
         $r->post('/auth/login', [AuthController::class, 'login'], ['auth_ratelimit']);
         $r->post('/auth/refresh', [AuthController::class, 'refresh'], ['auth_ratelimit']);
         $r->post('/auth/logout', [AuthController::class, 'logout']);
+        // For someone who cannot sign in: the link sent by email is the permission.
+        $r->post('/auth/password/forgot', [AccountSecurityController::class, 'forgotPassword'], ['ratelimit']);
+        $r->post('/auth/password/reset', [AccountSecurityController::class, 'resetPassword'], ['ratelimit']);
+        $r->post('/auth/email/resend', [AccountSecurityController::class, 'resendConfirmation'], ['ratelimit']);
+        $r->post('/auth/email/confirm', [AccountSecurityController::class, 'confirmEmail'], ['ratelimit']);
         $r->get('/me', [AuthController::class, 'me'], ['auth']);
         $r->get('/secure/ping', [AuthController::class, 'ping'], ['auth']);
+
+        $r->post('/me/password', [AccountSecurityController::class, 'changePassword'], ['ratelimit', 'auth']);
+        $r->post('/me/email', [AccountSecurityController::class, 'changeEmail'], ['ratelimit', 'auth']);
+        $r->post('/me/email/confirm', [AccountSecurityController::class, 'confirmNewEmail'], ['ratelimit', 'auth']);
+        $r->get('/me/sessions', [AccountSecurityController::class, 'sessions'], ['auth']);
+        $r->delete('/me/sessions', [AccountSecurityController::class, 'endOtherSessions'], ['auth']);
+        $r->delete('/me/sessions/{id}', [AccountSecurityController::class, 'endSession'], ['auth']);
 
         $r->get('/me/organizations', [AccountController::class, 'organizations'], ['auth']);
 

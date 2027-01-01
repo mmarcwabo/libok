@@ -13,7 +13,13 @@ class UpdateUserUseCase
     {
     }
 
-    public function execute(string $id, string $name, string $email): ?User
+    /**
+     * The email is the way back into an account, so only its owner changes it
+     * (ChangeEmailUseCase). Here it may be left out, or sent as it is.
+     *
+     * @throws \DomainException if the email is another one
+     */
+    public function execute(string $id, string $name, ?string $email = null): ?User
     {
         $user = $this->userRepository->findById($id);
         if ($user === null) {
@@ -21,21 +27,14 @@ class UpdateUserUseCase
         }
 
         $name = trim($name);
-        $email = strtolower(trim($email));
         if ($name === '' || strlen($name) > 255) {
             throw new \InvalidArgumentException('Name is required.');
         }
-        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) {
-            throw new \InvalidArgumentException('A valid email is required.');
-        }
-
-        $existing = $this->userRepository->findByEmail($email);
-        if ($existing !== null && $existing->getId() !== $id) {
-            throw new \InvalidArgumentException('User with this email already exists.');
+        if ($email !== null && strtolower(trim($email)) !== $user->getEmail()) {
+            throw new \DomainException('Only the owner of an account can change its email.');
         }
 
         $user->setName($name);
-        $user->setEmail($email);
         $this->userRepository->save($user);
 
         return $user;

@@ -205,3 +205,38 @@ Email is not confirmed at registration and there is no password change or reset 
 
 **Follow-up**
 Step 5 of the oerp gap list.
+
+### 2027-01-01 - Passwords, emails and sessions (LB-06, part of LB-08)
+
+**Task**
+Let people replace, change and confirm what opens their account, and end sessions at once.
+
+**Components affected**
+Sign-in, refresh and sign-out; new account routes, entities and worker step; invitations; users API; HTML sign-in; rate limits on registration.
+
+**Behavior changed**
+See `docs/KERNEL.md`, "Accounts and sessions", and the breaking changes in ADR-006.
+
+**Database**
+`Version20270105120000`: tables `user_sessions` and `account_tokens`, two columns on `users`, `refresh_tokens.session_id`.
+
+**Dependencies**
+None
+
+**Tests**
+SQLite and PostgreSQL: each link used, replaced, expired, crossed with another purpose or account; sessions listed, ended and stolen; passwords chosen by an administrator; HTML sign-in; simultaneous refresh, reset and sign-in.
+
+**Security review**
+Separate verifier, see below
+
+**Verifier**
+PASS WITH CONDITIONS. Links, sessions, stolen tokens, simultaneous requests and the migration held. Fixed afterwards: someone who knew a password chosen by an administrator could move the account to their own email, a change of email kept "password chosen by its owner", a failing welcome email cancelled confirmation links, a NUL character in a password answered 500, and two inexact sentences. The fixes were tested, not reviewed again.
+
+**Architecture**
+ADR-006
+
+**Known limitations**
+MySQL and a real mail server are not tested. An outage of the mail server longer than the retries loses the email: it must be asked for again. Rate limits count `/api` and `/api/v1` separately, as before.
+
+**Follow-up**
+Step 5b: origin check, sign-in lockout, remaining rate limits.

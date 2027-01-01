@@ -9,6 +9,9 @@ use Libok\Domain\Entities\User;
 interface UserRepositoryInterface
 {
     public function findById(string $id): ?User;
+    /** Reads it again and keeps it as it is until the transaction ends. */
+    public function findForUpdate(string $id): ?User;
+
     public function findByEmail(string $email): ?User;
     /**
      * @return list<User>

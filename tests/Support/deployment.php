@@ -9,9 +9,11 @@ use Libok\Domain\Entities\Organization;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
-use Libok\Infrastructure\Services\JwtService;
 use Libok\Infrastructure\Tenancy\OrganizationScope;
 use Symfony\Component\HttpFoundation\Request;
+use Tests\Support\TestSession;
+
+require_once __DIR__ . '/TestSession.php';
 
 [, $root, $mode] = $argv;
 $application = require $root . '/config/app.php';
@@ -37,7 +39,7 @@ $scope->run($organization->getId(), static fn () => $em->wrapInTransaction(
     )),
 ));
 
-$token = (new JwtService())->issueAccessToken($user->getId(), $user->getRoleNames());
+$token = TestSession::accessToken($em->getConnection(), $user->getId(), $user->getRoleNames());
 $response = $application->handle(Request::create(
     '/api/v1/items',
     'POST',

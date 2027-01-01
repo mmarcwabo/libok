@@ -9,7 +9,6 @@ use Libok\Domain\Entities\Organization;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
-use Libok\Infrastructure\Services\JwtService;
 
 /**
  * One application instance serves several requests, as under FrankenPHP or Swoole.
@@ -110,6 +109,6 @@ final class PersistentProcessIsolationTest extends KernelTestCase
         $user = $this->entityManager()->getRepository(User::class)->findOneBy(['email' => $slug . '@example.test']);
         self::assertInstanceOf(User::class, $user);
 
-        return ['access_token' => (new JwtService())->issueAccessToken($user->getId(), $user->getRoleNames())];
+        return ['access_token' => $this->accessToken($user->getId(), $user->getRoleNames())];
     }
 }

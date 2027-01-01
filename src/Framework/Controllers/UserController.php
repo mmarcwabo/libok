@@ -10,6 +10,7 @@ use Libok\Application\UseCases\DeleteUserUseCase;
 use Libok\Application\UseCases\GetUserUseCase;
 use Libok\Application\UseCases\ListUsersUseCase;
 use Libok\Application\UseCases\UpdateUserUseCase;
+use Libok\Domain\Repositories\UserSessionRepositoryInterface;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -17,8 +18,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class UserController extends BaseController
 {
-    public function __construct(private readonly EntityManagerInterface $entityManager)
-    {
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly UserSessionRepositoryInterface $sessions,
+    ) {
     }
 
     /**
@@ -30,7 +33,9 @@ class UserController extends BaseController
         $user = is_string($userId)
             ? (new DoctrineUserRepository($this->entityManager))->findById($userId)
             : null;
-        if ($user === null || !$user->isActive()) {
+        $sessionId = $_SESSION['session_id'] ?? null;
+        $session = $user !== null && is_string($sessionId) ? $this->sessions->findActive($sessionId, $user->getId()) : null;
+        if ($user === null || $session === null || !$user->isActive()) {
             return new RedirectResponse('/login');
         }
         if (!$user->isPlatformAdministrator()) {
@@ -111,7 +116,6 @@ class UserController extends BaseController
         $updateUserUseCase->execute(
             (string) $request->request->get('id', ''),
             (string) $request->request->get('name', ''),
-            (string) $request->request->get('email', '')
         );
 
         return new RedirectResponse('/users');

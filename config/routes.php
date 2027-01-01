@@ -12,7 +12,7 @@ return static function (Router $router): void {
     $router->get('/login', [AuthController::class, 'showLoginForm']);
     $router->post('/login', [AuthController::class, 'login']);
     $router->get('/register', [AuthController::class, 'showRegistrationForm']);
-    $router->post('/register', [AuthController::class, 'register']);
+    $router->post('/register', [AuthController::class, 'register'], ['ratelimit']);
     $router->get('/logout', [AuthController::class, 'logout']);
 
     $router->get('/users', [UserController::class, 'index']);

@@ -18,9 +18,15 @@ class CreateUserUseCase
 
     /**
      * @param list<string> $roles
+     * @param bool $byOwner true only if the owner of the address chose the password
      */
-    public function execute(string $name, string $email, string $password, array $roles = [User::ROLE_MEMBER]): User
-    {
+    public function execute(
+        string $name,
+        string $email,
+        string $password,
+        array $roles = [User::ROLE_MEMBER],
+        bool $byOwner = false,
+    ): User {
         $name = trim($name);
         $email = strtolower(trim($email));
 
@@ -46,6 +52,9 @@ class CreateUserUseCase
         }
 
         $user = new User($name, $email, $this->passwordService->hash($password), $roles);
+        if ($byOwner) {
+            $user->markPasswordSetByOwner();
+        }
         $this->userRepository->save($user);
 
         return $user;

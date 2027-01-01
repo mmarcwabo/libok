@@ -14,10 +14,14 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * One transaction per API request: the change, its audit entry, its outbox events and its
  * idempotency key are saved together or not at all. Anything but a 2xx response is rolled
- * back. It also carries the organization to the database (see TenantConnection).
+ * back; what must be kept all the same goes in the AFTER_REFUSAL attribute. It also carries
+ * the organization to the database (see TenantConnection).
  */
 final class TransactionMiddleware implements MiddlewareInterface
 {
+    /** A callable, run in a transaction of its own once a refused request is rolled back. */
+    public const AFTER_REFUSAL = 'after_refusal';
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly OrganizationScope $scope,
@@ -45,6 +49,10 @@ final class TransactionMiddleware implements MiddlewareInterface
         } finally {
             $this->scope->recover();
             $this->crossOrganization->requestEnded($saved);
+            $afterRefusal = $request->attributes->get(self::AFTER_REFUSAL);
+            if (!$saved && is_callable($afterRefusal)) {
+                $connection->transactional(static fn () => $afterRefusal());
+            }
         }
     }
 }

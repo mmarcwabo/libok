@@ -64,6 +64,7 @@ final class ItemCrudHttpTest extends KernelTestCase
             'email' => $email,
             'password' => 'password123',
         ]);
+        $this->confirmEmail($email);
         $this->addMembership($organization->getId(), $email, MembershipRole::OWNER);
 
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [

@@ -43,11 +43,12 @@ Open `http://localhost:8000` for the HTML demo, or:
 curl http://localhost:8000/api/v1/health/live
 curl http://localhost:8000/api/v1/health/ready
 curl -c cookies.txt -H "Content-Type: application/json" -d "{\"name\":\"Ada\",\"email\":\"ada@example.test\",\"password\":\"password123\"}" http://localhost:8000/api/v1/auth/register
+php bin/libok worker --once   # sends the confirmation link: open it, or send its token to /auth/email/confirm
 curl -b cookies.txt -c cookies.txt -H "Content-Type: application/json" -d "{\"email\":\"ada@example.test\",\"password\":\"password123\"}" http://localhost:8000/api/v1/auth/login
 curl -b cookies.txt http://localhost:8000/api/v1/me
 ```
 
-Welcome mail is written to the outbox on register. Run a worker (SMTP is not required for the HTTP 201):
+Mail is written to the outbox on register. A worker sends it through `MAIL_*`, with links to `FRONTEND_URL`. A new account cannot sign in before its email is confirmed, so in development use a local mail catcher such as Mailpit (`MAIL_PORT=1025`):
 
 ```bash
 php bin/libok worker --once
@@ -82,6 +83,13 @@ The migration stops if the application role is missing, owns tables, or could by
 3. Set the four variables and run `composer migrate`.
 
 There is no cache to clear. Doctrine's caches in `storage/cache/doctrine` and `storage/cache/proxies` get a new folder when the entity mapping changes, so the new version never reads the old ones. You can delete folders left by earlier versions at any time.
+
+Accounts and sessions, when coming from a version before `user_sessions`:
+
+- Everyone signs in again once.
+- Set `FRONTEND_URL` and `MAIL_*`, and keep a worker running: new sign-ups must confirm their email. Existing accounts need not.
+- Existing accounts must choose a password through "forgotten password" before they accept an invitation or change their email.
+- Add the three pages that receive links to your front end: see "Accounts and sessions" in [docs/KERNEL.md](docs/KERNEL.md).
 
 Rows without an organization:
 

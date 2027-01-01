@@ -104,6 +104,7 @@ final class TenantIsolationHttpTest extends KernelTestCase
             'email' => 'no-org@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('no-org@example.test');
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => 'no-org@example.test',
             'password' => 'password123',
@@ -132,6 +133,7 @@ final class TenantIsolationHttpTest extends KernelTestCase
             'email' => 'multi-org@example.test',
             'password' => 'password123',
         ]);
+        $this->confirmEmail('multi-org@example.test');
         $this->addMembership($orgA->getId(), 'multi-org@example.test', MembershipRole::MEMBER);
         $this->addMembership($orgB->getId(), 'multi-org@example.test', MembershipRole::ADMIN, false);
 
@@ -169,6 +171,7 @@ final class TenantIsolationHttpTest extends KernelTestCase
             'email' => $email,
             'password' => 'password123',
         ]);
+        $this->confirmEmail($email);
         $this->addMembership($organization->getId(), $email, MembershipRole::OWNER);
 
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [

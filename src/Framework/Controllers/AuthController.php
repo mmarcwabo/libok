@@ -5,17 +5,22 @@ declare(strict_types=1);
 namespace Libok\Framework\Controllers;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Application\UseCases\Auth\SessionService;
 use Libok\Application\UseCases\LoginUserUseCase;
 use Libok\Application\UseCases\RegisterUserUseCase;
-use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
+use Libok\Domain\Entities\UserSession;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthController extends BaseController
 {
-    public function __construct(private readonly EntityManagerInterface $entityManager)
-    {
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly LoginUserUseCase $loginUser,
+        private readonly RegisterUserUseCase $registerUser,
+        private readonly SessionService $sessions,
+    ) {
     }
 
     public function showLoginForm(Request $request): Response
@@ -28,18 +33,23 @@ class AuthController extends BaseController
         $email = (string) $request->request->get('email', '');
         $password = (string) $request->request->get('password', '');
 
-        $userRepository = new DoctrineUserRepository($this->entityManager);
-        $loginUseCase = new LoginUserUseCase($userRepository);
-        $user = $loginUseCase->execute($email, $password);
+        // The same sessions as the API: a password reset ends this one too.
+        $session = $this->entityManager->getConnection()->transactional(function () use ($request, $email, $password): ?UserSession {
+            $user = $this->loginUser->execute($email, $password);
 
-        if ($user) {
-            $_SESSION['user_id'] = $user->getId();
-            $_SESSION['user_name'] = $user->getName();
+            return $user === null || $user->isEmailConfirmationPending()
+                ? null
+                : $this->sessions->open($user, $request->getClientIp(), (string) $request->headers->get('User-Agent', ''));
+        });
+        if ($session !== null) {
+            $_SESSION['user_id'] = $session->getUser()->getId();
+            $_SESSION['user_name'] = $session->getUser()->getName();
+            $_SESSION['session_id'] = $session->getId();
 
             return new RedirectResponse('/users');
         }
 
-        return $this->render('auth/login', ['error' => 'Invalid credentials']);
+        return $this->render('auth/login', ['error' => 'Invalid credentials, or email not confirmed yet']);
     }
 
     public function showRegistrationForm(Request $request): Response
@@ -53,11 +63,9 @@ class AuthController extends BaseController
         $email = (string) $request->request->get('email', '');
         $password = (string) $request->request->get('password', '');
 
-        $userRepository = new DoctrineUserRepository($this->entityManager);
-        $registerUseCase = new RegisterUserUseCase($userRepository);
 
         try {
-            $registerUseCase->execute($name, $email, $password);
+            $this->registerUser->execute($name, $email, $password);
 
             return new RedirectResponse('/login');
         } catch (\InvalidArgumentException $e) {
@@ -67,6 +75,11 @@ class AuthController extends BaseController
 
     public function logout(Request $request): Response
     {
+        $sessionId = $_SESSION['session_id'] ?? null;
+        $userId = $_SESSION['user_id'] ?? null;
+        if (is_string($sessionId) && is_string($userId)) {
+            $this->entityManager->getConnection()->transactional(fn (): bool => $this->sessions->end($sessionId, $userId));
+        }
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_destroy();
         }

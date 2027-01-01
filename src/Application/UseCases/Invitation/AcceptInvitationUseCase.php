@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Libok\Application\UseCases\Invitation;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Application\UseCases\Account\OwnPasswordRequiredException;
 use Libok\Application\UseCases\CreateUserUseCase;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
@@ -41,7 +42,7 @@ final class AcceptInvitationUseCase
             }
 
             $membership = $open->account === null
-                ? $this->join($open, $this->createUser->execute($name, $open->invitation->getEmail(), $password), true)
+                ? $this->join($open, $this->createUser->execute($name, $open->invitation->getEmail(), $password, byOwner: true), true)
                 : $this->joinOrReturn($open, $open->account);
             $this->memberships->save($membership);
             $this->invitations->delete($open->invitation);
@@ -60,6 +61,10 @@ final class AcceptInvitationUseCase
 
     private function joinOrReturn(OpenInvitation $open, User $user): OrganizationMembership
     {
+        // Otherwise whoever chose the password could act in this organization as well.
+        if (!$user->isPasswordSetByOwner()) {
+            throw new OwnPasswordRequiredException();
+        }
         $membership = $this->memberships->findEvenRemovedForUpdate($open->organization->getId(), $user->getId());
         if ($membership === null) {
             return $this->join($open, $user, false);

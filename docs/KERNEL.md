@@ -27,7 +27,7 @@ Turn these on only when the product needs them:
 | Module | What it is |
 |---|---|
 | Tenancy | `Organization` + membership + `TenantFilter` + `X-Organization` + row-level security on PostgreSQL |
-| HTML demo | Session login and user screens under `/` |
+| HTML demo | Sign-in, with the same sessions as the API, and user screens under `/` |
 | Sample `Item` | Tenant-owned CRUD at `/api/v1/items` so a new clone is not empty |
 
 Tenancy is a module, not a hidden global. If you are single-tenant, leave organizations unused and do not put `tenant` on routes.
@@ -49,7 +49,8 @@ Permissions are listed in `config/permissions.php`, each with the lowest built-i
 | A role that members still have cannot be deleted | 409 |
 | `roles` sets platform roles, at creation only | Anything above `member` needs a platform administrator (`super_admin`) |
 | `DELETE /users/{id}` ends the membership | The account is kept, and a custom role is taken back |
-| Name and email belong to the account | An organization can change them only if the person is in no other organization and has no platform role above `member` |
+| The name belongs to the account | An organization can change it only if the person is in no other organization and has no platform role above `member` |
+| The email belongs to the person | Nobody else can change it, not even a platform administrator |
 | User or role of another organization | Same answer as an unknown id |
 
 ### Adding a permission
@@ -82,9 +83,40 @@ An invitation lets someone join an organization, or return to one. `POST /users`
 - Creating the account with `POST /users`, or removing the person, closes an open invitation for that email.
 - Sending again cancels the previous link. At most 5 emails a day per address and 200 per organization.
 - Cancelled, expired, used and unknown links get the same answer: 404 `invitation.unusable`.
-- An administrator who created an account with `POST /users` may still know its password, and there is no way to change it yet. If that person then joins your organization, so can the administrator. Prefer invitations to `POST /users`.
+- The password of an existing account must have been chosen by its owner, otherwise 403 `invitation.own_password_required`. See [Accounts and sessions](#accounts-and-sessions).
 - A custom role cannot be deleted while an invitation uses it.
 - To change the text, language or address of the email, bind another `InvitationMailerInterface` in `config/services.php`.
+
+## Accounts and sessions
+
+Links go out by email through the worker, like invitations: the secret is made when the email leaves and only its hash is stored. Each link works once, and a new one cancels the one before. They need `FRONTEND_URL`, a mail server and a running worker. **Without them, nobody who signs up can sign in.**
+
+| Link | Page of the front end | The page sends the token to | Valid |
+|---|---|---|---|
+| Confirm a sign-up | `/email/confirm` | `POST /auth/email/confirm` | 24 hours |
+| Forgotten password | `/password/reset` | `POST /auth/password/reset`, with the new password | 1 hour |
+| New email address | `/account/email` | `POST /me/email/confirm`, signed in | 24 hours |
+
+An unknown, used, replaced or expired link gets 404 `account.link_unusable`. No link signs anyone in.
+
+**Sign-up.** Until the email is confirmed, signing in with the right password answers 403 `auth.email_not_confirmed`. `POST /auth/email/resend` sends the link again. Accounts created by `POST /users` or an invitation, and those from before this version, have nothing to confirm.
+
+**Forgotten password.** `POST /auth/password/forgot` always gives the same answer, with or without an account. A reset ends every session, confirms the email and cancels a pending change of email. At most 3 emails an hour are sent to an address; requests beyond that send nothing, and the caller is not told.
+
+**Change of password or email.** `POST /me/password` and `POST /me/email` need the current password (403 `account.wrong_password`). A new password ends the other sessions. A new email counts once its link is opened by the same person, signed in; the previous address is told.
+
+**Who chose the password.** An administrator who used `POST /users` knows the password they gave. Such an account works in that organization, but cannot change its email (403 `account.own_password_required`) or accept an invitation until its owner sets a password through the emailed link. Changing it while signed in does not count, because whoever knows it could do that too. Accounts from before this version must do it as well: nobody knows who chose their password. So must whoever changed their email, before the next invitation or change.
+
+**Sessions.** One sign-in is one row in `user_sessions`, whatever the number of times its tokens are renewed. Every access token names its session, and each request checks it, so ending a session works at once.
+
+- `GET /me/sessions` lists them, `DELETE /me/sessions/{id}` ends one, and `DELETE /me/sessions` ends all but the current one.
+- A refresh token works once. Used again within 10 seconds, as two tabs do, it gets 409 `auth.session_just_renewed`: keep the cookies and try the request again. Used later, it was copied: the session ends for both holders, and `security.session_token_reused` is in the audit log.
+- In code, lock the account (`findForUpdate`) before changing its sessions or links.
+- To keep something although the request is refused, put a callable in the request attribute `TransactionMiddleware::AFTER_REFUSAL`.
+
+Limits count requests by `REMOTE_ADDR`. Behind a reverse proxy every visitor has the address of the proxy and shares one limit (10 sign-ups in 15 minutes), unless the web server sets `REMOTE_ADDR` to the address of the visitor.
+
+To change the texts, language or addresses of the emails, bind another `AccountMailerInterface` in `config/services.php`.
 
 ## Tenant-safe lookups
 
@@ -151,7 +183,7 @@ Policies also apply to the owner. A migration that changes rows of a tenant tabl
 ### Limits
 
 - This protects against a forgotten condition, not against SQL injection: injected SQL can change the setting. Keep using parameters.
-- `users`, `refresh_tokens` and `organizations` have no policy. They are needed before an organization is known. Lists of users must go through memberships. Deleting an account also ends its memberships in every organization; only a platform administrator can do it through the API.
+- `users`, `user_sessions`, `refresh_tokens`, `account_tokens` and `organizations` have no policy. They are needed before an organization is known. Lists of users must go through memberships. Deleting an account also ends its memberships in every organization; only a platform administrator can do it through the API.
 - MySQL and SQLite have only the PHP filter.
 - A failed request leaves no idempotency key: a retry runs it again.
 - Files are not part of the transaction: if an upload is rolled back, its file stays on disk.

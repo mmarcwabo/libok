@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Libok\Framework\Controllers\Api;
 
+use Doctrine\DBAL\Exception\RetryableException;
+use Libok\Application\UseCases\Auth\EmailNotConfirmedException;
 use Libok\Application\UseCases\Auth\LoginUseCase;
 use Libok\Application\UseCases\Auth\LogoutUseCase;
 use Libok\Application\UseCases\Auth\RefreshTokenUseCase;
+use Libok\Application\UseCases\Auth\SessionRenewedElsewhereException;
+use Libok\Application\UseCases\Auth\SessionService;
+use Libok\Application\UseCases\Auth\SessionTokenReusedException;
 use Libok\Application\UseCases\RegisterUserUseCase;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Repositories\UserRepositoryInterface;
 use Libok\Framework\Controllers\BaseController;
+use Libok\Framework\Middleware\TransactionMiddleware;
 use Libok\Framework\Resources\UserResource;
 use Libok\Infrastructure\Services\JwtService;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,6 +33,7 @@ class AuthController extends BaseController
         private readonly LogoutUseCase $logoutUseCase,
         private readonly UserRepositoryInterface $userRepository,
         private readonly JwtService $jwtService,
+        private readonly SessionService $sessions,
     ) {
         $this->isProduction = (($_ENV['APP_ENV'] ?? 'production') === 'production');
     }
@@ -40,7 +47,7 @@ class AuthController extends BaseController
                 (string) $request->request->get('password', ''),
             );
 
-            return $this->json(UserResource::toArray($user), 201, 'Registration successful.');
+            return $this->json(UserResource::toArray($user), 201, 'Registration successful. Confirm your email to sign in.');
         } catch (\InvalidArgumentException $e) {
             $status = str_contains($e->getMessage(), 'already exists') ? 409 : 400;
 
@@ -51,12 +58,18 @@ class AuthController extends BaseController
     public function login(Request $request): Response
     {
         try {
-            $result = $this->loginUseCase->execute($request->request->all());
+            $result = $this->loginUseCase->execute(
+                $request->request->all(),
+                $request->getClientIp(),
+                (string) $request->headers->get('User-Agent', ''),
+            );
             $response = $this->json(['user' => $result['user']], 200, 'Login successful.');
             $this->setAccessTokenCookie($response, $result['access_token']);
             $this->setRefreshTokenCookie($response, $result['refresh_token']);
 
             return $response;
+        } catch (EmailNotConfirmedException $e) {
+            return $this->error($e->getMessage(), 403, 'auth.email_not_confirmed');
         } catch (\InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 401, 'auth.invalid_credentials');
         }
@@ -84,7 +97,21 @@ class AuthController extends BaseController
             $this->setRefreshTokenCookie($response, $result['refresh_token']);
 
             return $response;
-        } catch (\Throwable) {
+        } catch (SessionRenewedElsewhereException $e) {
+            // The cookies are kept: the other request just set new ones.
+            return $this->error($e->getMessage(), 409, 'auth.session_just_renewed');
+        } catch (\Throwable $e) {
+            if ($e instanceof RetryableException) {
+                throw $e;
+            }
+            if ($e instanceof SessionTokenReusedException) {
+                $ip = $request->getClientIp() ?? 'unknown';
+                $userAgent = (string) $request->headers->get('User-Agent', '');
+                $request->attributes->set(
+                    TransactionMiddleware::AFTER_REFUSAL,
+                    fn () => $this->sessions->endStolen($e->sessionId, $e->userId, $ip, $userAgent),
+                );
+            }
             $response = $this->error('Authentication required.', 401);
             $this->clearAccessTokenCookie($response);
             $this->clearRefreshTokenCookie($response);
@@ -95,12 +122,10 @@ class AuthController extends BaseController
 
     public function logout(Request $request): Response
     {
-        try {
-            $rawToken = (string) $request->cookies->get('refresh_token', '');
-            if ($rawToken !== '') {
-                $this->logoutUseCase->execute($rawToken);
-            }
-        } catch (\Throwable) {
+        // Not hidden: an answer "signed out" while the session goes on would be wrong.
+        $rawToken = (string) $request->cookies->get('refresh_token', '');
+        if ($rawToken !== '') {
+            $this->logoutUseCase->execute($rawToken);
         }
 
         $response = $this->json(null, 200, 'Logout successful.');
