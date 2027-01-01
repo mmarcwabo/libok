@@ -4,10 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
-use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\Organization;
-use Libok\Domain\Entities\OrganizationMembership;
-use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
 use Ramsey\Uuid\Uuid;
 
@@ -135,16 +132,8 @@ final class TenantIsolationHttpTest extends KernelTestCase
             'email' => 'multi-org@example.test',
             'password' => 'password123',
         ]);
-        $user = $entityManager->getRepository(User::class)->findOneBy(['email' => 'multi-org@example.test']);
-        self::assertInstanceOf(User::class, $user);
-        $membershipA = new OrganizationMembership($orgA, $user, MembershipRole::MEMBER);
-        $membershipA->setDefault(true);
-        $membershipB = new OrganizationMembership($orgB, $user, MembershipRole::ADMIN);
-        $membershipB->setDefault(false);
-        $entityManager->persist($membershipA);
-        $entityManager->persist($membershipB);
-        $entityManager->flush();
-        $entityManager->clear();
+        $this->addMembership($orgA->getId(), 'multi-org@example.test', MembershipRole::MEMBER);
+        $this->addMembership($orgB->getId(), 'multi-org@example.test', MembershipRole::ADMIN, false);
 
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => 'multi-org@example.test',
@@ -180,13 +169,7 @@ final class TenantIsolationHttpTest extends KernelTestCase
             'email' => $email,
             'password' => 'password123',
         ]);
-        $user = $entityManager->getRepository(User::class)->findOneBy(['email' => $email]);
-        self::assertInstanceOf(User::class, $user);
-        $membership = new OrganizationMembership($organization, $user, MembershipRole::OWNER);
-        $membership->setDefault(true);
-        $entityManager->persist($membership);
-        $entityManager->flush();
-        $entityManager->clear();
+        $this->addMembership($organization->getId(), $email, MembershipRole::OWNER);
 
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => $email,
@@ -198,12 +181,5 @@ final class TenantIsolationHttpTest extends KernelTestCase
         self::assertInstanceOf(Organization::class, $reloaded);
 
         return [$reloaded, $this->cookiesFrom($login)];
-    }
-
-    private function entityManager(): EntityManagerInterface
-    {
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-
-        return $container->get(EntityManagerInterface::class);
     }
 }

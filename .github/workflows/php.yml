@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  quality:
     runs-on: ubuntu-latest
 
     steps:
@@ -19,8 +19,8 @@ jobs:
     - name: Setup PHP
       uses: shivammathur/setup-php@v2
       with:
-        php-version: "8.2"
-        extensions: pdo, pdo_sqlite
+        php-version: "8.3"
+        extensions: pdo, pdo_sqlite, pdo_pgsql
         coverage: none
 
     - name: Validate composer.json and composer.lock
@@ -38,16 +38,45 @@ jobs:
     - name: Install dependencies
       run: composer install --prefer-dist --no-progress
 
+    # Vulnerabilities fail the build. Abandoned packages are only reported.
+    - name: Security advisories
+      run: composer audit --abandoned=report
+
     - name: Coding standards
       run: composer cs
 
     - name: Static analysis
       run: composer phpstan
 
+  sqlite:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: "8.3"
+        extensions: pdo, pdo_sqlite
+        coverage: none
+
+    - name: Cache Composer packages
+      id: composer-cache
+      uses: actions/cache@v3
+      with:
+        path: vendor
+        key: ${{ runner.os }}-php-${{ hashFiles('**/composer.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-php-
+
+    - name: Install dependencies
+      run: composer install --prefer-dist --no-progress
+
     - name: Run test suite
       run: composer test
 
-    - name: Migrate and validate schema
+    - name: Migrate and validate mapping
       env:
         APP_ENV: test
         APP_DEBUG: "false"
@@ -61,3 +90,67 @@ jobs:
         mkdir -p storage
         composer migrate
         composer schema-validate
+
+  postgresql:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: libok
+          POSTGRES_PASSWORD: libok
+          POSTGRES_DB: libok_test
+        ports:
+        - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U libok -d libok_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_ENV: test
+      APP_DEBUG: "false"
+      CORS_ORIGIN: http://localhost:3000
+      STORAGE_PATH: storage
+      DB_DRIVER: pdo_pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_NAME: libok_test
+      DB_USER: libok
+      DB_PASSWORD: libok
+      LOG_DESTINATION: php://stderr
+      JWT_SECRET: libok-test-jwt-secret-32-bytes!!
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: "8.3"
+        extensions: pdo, pdo_pgsql, pdo_sqlite
+        coverage: none
+
+    - name: Cache Composer packages
+      id: composer-cache
+      uses: actions/cache@v3
+      with:
+        path: vendor
+        key: ${{ runner.os }}-php-${{ hashFiles('**/composer.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-php-
+
+    - name: Install dependencies
+      run: composer install --prefer-dist --no-progress
+
+    # Before the tests, which drop and recreate the tables from the mapping.
+    - name: Migrate and validate schema against the database
+      run: |
+        mkdir -p storage
+        composer migrate
+        composer schema-validate-db
+
+    - name: Run test suite
+      run: composer test-pgsql

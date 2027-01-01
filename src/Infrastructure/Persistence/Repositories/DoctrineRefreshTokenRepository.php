@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libok\Infrastructure\Persistence\Repositories;
 
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\RefreshToken;
 use Libok\Domain\Repositories\RefreshTokenRepositoryInterface;
@@ -38,7 +39,7 @@ class DoctrineRefreshTokenRepository implements RefreshTokenRepositoryInterface
             ->set('rt.revokedAt', ':revokedAt')
             ->where('IDENTITY(rt.user) = :userId')
             ->andWhere('rt.revokedAt IS NULL')
-            ->setParameter('revokedAt', new \DateTimeImmutable())
+            ->setParameter('revokedAt', new \DateTimeImmutable(), Types::DATETIMETZ_IMMUTABLE)
             ->setParameter('userId', $userId)
             ->getQuery()
             ->execute();
@@ -49,7 +50,7 @@ class DoctrineRefreshTokenRepository implements RefreshTokenRepositoryInterface
         return (int) $this->em->createQueryBuilder()
             ->delete(RefreshToken::class, 'rt')
             ->where('rt.expiresAt < :now')
-            ->setParameter('now', new \DateTimeImmutable())
+            ->setParameter('now', new \DateTimeImmutable(), Types::DATETIMETZ_IMMUTABLE)
             ->getQuery()
             ->execute();
     }

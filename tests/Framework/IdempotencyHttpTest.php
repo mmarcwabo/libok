@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
-use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\Organization;
-use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
 
@@ -93,13 +91,7 @@ final class IdempotencyHttpTest extends KernelTestCase
             'email' => $email,
             'password' => 'password123',
         ]);
-        $user = $entityManager->getRepository(User::class)->findOneBy(['email' => $email]);
-        self::assertInstanceOf(User::class, $user);
-        $membership = new OrganizationMembership($organization, $user, MembershipRole::OWNER);
-        $membership->setDefault(true);
-        $entityManager->persist($membership);
-        $entityManager->flush();
-        $entityManager->clear();
+        $this->addMembership($organization->getId(), $email, MembershipRole::OWNER);
 
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => $email,
@@ -110,12 +102,5 @@ final class IdempotencyHttpTest extends KernelTestCase
         self::assertInstanceOf(Organization::class, $reloaded);
 
         return [$reloaded, $this->cookiesFrom($login)];
-    }
-
-    private function entityManager(): EntityManagerInterface
-    {
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-
-        return $container->get(EntityManagerInterface::class);
     }
 }

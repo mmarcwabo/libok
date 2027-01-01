@@ -27,7 +27,7 @@ composer install
 cp .env.example .env
 ```
 
-Set `DB_*`, `CORS_ORIGIN`, and `JWT_SECRET` (at least 32 random bytes) in `.env`. `STORAGE_PATH` defaults to `storage/` when empty.
+Set `DB_*`, `CORS_ORIGIN`, and `JWT_SECRET` (at least 32 random bytes) in `.env`. `JWT_ALGORITHM=HS384` needs 48 bytes and `HS512` needs 64. `STORAGE_PATH` defaults to `storage/` when empty.
 
 ```bash
 composer migrate
@@ -62,4 +62,12 @@ composer cs
 composer schema-validate
 ```
 
-Tests use in-memory SQLite. `composer migrate` is the only supported way to change schema — do not run `orm:schema-tool:update` in production.
+Tests use in-memory SQLite. To run them on PostgreSQL, create an empty database whose name ends with `_test` (the tests drop every table), then:
+
+```bash
+DB_HOST=127.0.0.1 DB_NAME=libok_test DB_USER=libok DB_PASSWORD=libok composer test-pgsql
+```
+
+CI runs both on PHP 8.3, with PostgreSQL 16. `composer schema-validate-db` compares the mapping with a migrated database, and `composer audit --abandoned=report` checks for vulnerabilities.
+
+`composer migrate` is the only supported way to change schema — do not run `orm:schema-tool:update` in production.

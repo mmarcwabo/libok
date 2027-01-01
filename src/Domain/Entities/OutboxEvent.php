@@ -43,13 +43,13 @@ class OutboxEvent
     #[ORM\Column(name: 'max_attempts', type: 'integer')]
     private int $maxAttempts = 5;
 
-    #[ORM\Column(name: 'available_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'available_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $availableAt;
 
-    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
-    #[ORM\Column(name: 'published_at', type: 'datetime_immutable', nullable: true)]
+    #[ORM\Column(name: 'published_at', type: 'datetimetz_immutable', nullable: true)]
     private ?\DateTimeImmutable $publishedAt = null;
 
     #[ORM\Column(name: 'last_error', type: 'text', nullable: true)]

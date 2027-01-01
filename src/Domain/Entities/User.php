@@ -10,7 +10,9 @@ use Ramsey\Uuid\Uuid;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'users')]
+#[ORM\UniqueConstraint(name: 'uniq_users_email', columns: ['email'])]
 #[ORM\Index(name: 'idx_users_status', columns: ['status'])]
+#[ORM\Index(name: 'idx_users_created_at', columns: ['created_at'])]
 class User
 {
     public const STATUS_ACTIVE = 'active';
@@ -31,20 +33,20 @@ class User
     #[ORM\Column(type: 'string', length: 255)]
     private string $name;
 
-    #[ORM\Column(type: 'string', length: 255, unique: true)]
+    #[ORM\Column(type: 'string', length: 255)]
     private string $email;
 
     #[ORM\Column(type: 'string', length: 255)]
     private string $password;
 
-    #[ORM\Column(type: 'string', length: 20)]
+    #[ORM\Column(type: 'string', length: 20, options: ['default' => self::STATUS_ACTIVE])]
     private string $status = self::STATUS_ACTIVE;
 
     /** @var list<string> */
     #[ORM\Column(type: 'json')]
     private array $roles = [self::ROLE_MEMBER];
 
-    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
     /**
@@ -133,6 +135,11 @@ class User
     public function hasRole(string $roleName): bool
     {
         return in_array($roleName, $this->getRoleNames(), true);
+    }
+
+    public function isPlatformAdministrator(): bool
+    {
+        return $this->hasRole(self::ROLE_SUPER_ADMIN);
     }
 
     public function getCreatedAt(): \DateTimeImmutable

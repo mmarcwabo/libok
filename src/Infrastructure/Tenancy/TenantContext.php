@@ -32,6 +32,21 @@ final class TenantContext
         $this->membership = $membership;
     }
 
+    /**
+     * A platform administrator may act in an organization without being a member of it.
+     */
+    public function resolveForPlatformAdministrator(Organization $organization): void
+    {
+        if ($this->organization !== null && $this->organization->getId() !== $organization->getId()) {
+            throw new \LogicException('Tenant context cannot be replaced during a request.');
+        }
+        if (!$organization->isActive()) {
+            throw new \DomainException('The organization is not active.');
+        }
+        $this->organization = $organization;
+        $this->membership = null;
+    }
+
     public function requireOrganizationId(): string
     {
         if ($this->organization === null) {

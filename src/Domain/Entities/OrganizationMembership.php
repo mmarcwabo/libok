@@ -36,10 +36,10 @@ class OrganizationMembership
     #[ORM\Column(name: 'is_default', type: 'boolean')]
     private bool $default = false;
 
-    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
-    #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'updated_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $updatedAt;
 
     public function __construct(Organization $organization, User $user, MembershipRole $role = MembershipRole::MEMBER)
