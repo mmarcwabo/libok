@@ -34,6 +34,7 @@ use Libok\Application\UseCases\Auth\LoginUseCase;
 use Libok\Application\UseCases\Auth\LogoutUseCase;
 use Libok\Application\UseCases\Auth\RefreshTokenUseCase;
 use Libok\Application\UseCases\Auth\SessionService;
+use Libok\Application\UseCases\Auth\SignInGuard;
 use Libok\Application\UseCases\CreateItemUseCase;
 use Libok\Application\UseCases\CreateUserUseCase;
 use Libok\Application\UseCases\DeleteItemUseCase;
@@ -92,6 +93,7 @@ use Libok\Framework\Middleware\RateLimitMiddleware;
 use Libok\Framework\Middleware\TenantResetMiddleware;
 use Libok\Framework\Middleware\TenantResolutionMiddleware;
 use Libok\Framework\Middleware\TransactionMiddleware;
+use Libok\Framework\Middleware\UploadRateLimitMiddleware;
 use Libok\Framework\Middleware\UserAdministrationMiddleware;
 use Libok\Infrastructure\Cache\FilesystemCacheStore;
 use Libok\Infrastructure\Cache\FixedWindowRateLimiter;
@@ -300,6 +302,7 @@ $containerBuilder->addDefinitions([
         ->constructorParameter('maxAttempts', 10)
         ->constructorParameter('windowSeconds', 900),
     AuthRateLimitMiddleware::class => DI\autowire(),
+    UploadRateLimitMiddleware::class => DI\autowire(),
     MalwareScannerInterface::class => DI\get(NullMalwareScanner::class),
     ObjectStorageInterface::class => DI\factory(static function (MalwareScannerInterface $scanner): ObjectStorageInterface {
         $driver = strtolower((string) ($_ENV['STORAGE_DRIVER'] ?? 'local'));
@@ -375,6 +378,7 @@ $containerBuilder->addDefinitions([
     OrganizationMembershipRepositoryInterface::class => DI\autowire(DoctrineOrganizationMembershipRepository::class),
     ItemRepositoryInterface::class => DI\autowire(DoctrineItemRepository::class),
     SessionService::class => DI\autowire(),
+    SignInGuard::class => DI\autowire(),
     LoginUserUseCase::class => DI\autowire(),
     LoginUseCase::class => DI\autowire(),
     LogoutUseCase::class => DI\autowire(),

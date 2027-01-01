@@ -10,7 +10,7 @@ return static function (Router $router): void {
     $router->get('/', [UserController::class, 'index']);
 
     $router->get('/login', [AuthController::class, 'showLoginForm']);
-    $router->post('/login', [AuthController::class, 'login']);
+    $router->post('/login', [AuthController::class, 'login'], ['auth_ratelimit']);
     $router->get('/register', [AuthController::class, 'showRegistrationForm']);
     $router->post('/register', [AuthController::class, 'register'], ['ratelimit']);
     $router->get('/logout', [AuthController::class, 'logout']);

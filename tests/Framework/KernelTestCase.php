@@ -160,7 +160,8 @@ abstract class KernelTestCase extends TestCase
         array $cookies = [],
         ?array $json = null,
     ): Response {
-        $server = [];
+        // As browsers do. A test can send another one.
+        $server = ['HTTP_ORIGIN' => 'http://localhost'];
         foreach ($headers as $name => $value) {
             $headerKey = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
             $server[$headerKey] = $value;
@@ -189,7 +190,8 @@ abstract class KernelTestCase extends TestCase
         array $parameters = [],
         array $files = [],
     ): Response {
-        $server = [];
+        // As browsers do. A test can send another one.
+        $server = ['HTTP_ORIGIN' => 'http://localhost'];
         foreach ($headers as $name => $value) {
             $headerKey = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
             $server[$headerKey] = $value;

@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Libok Kernel API
   version: 0.1.0
-  description: JSON API for the libok kernel. Browser clients authenticate with HttpOnly cookies.
+  description: JSON API for the libok kernel. Browser clients authenticate with HttpOnly cookies. Every change must come from an allowed site (Origin header), otherwise 403 http.origin_refused.
 servers:
   - url: /api/v1
 security:
@@ -271,7 +271,7 @@ paths:
         "403":
           description: Right password, but the email is not confirmed yet (auth.email_not_confirmed)
         "429":
-          description: Rate limited
+          description: Rate limited, or sign-in for this email is paused after 10 failures (auth.sign_in_paused). See Retry-After
   /auth/refresh:
     post:
       summary: Rotate refresh cookie and issue a new access cookie
@@ -554,6 +554,8 @@ paths:
           description: No active membership, or no files.upload permission
         "422":
           description: Rejected path or MIME type
+        "429":
+          description: More than 100 uploads in 15 minutes
   /users:
     get:
       summary: List the members of the current organization

@@ -132,12 +132,14 @@ class Router
     public function dispatch(Request $request): Response
     {
         $method = strtoupper($request->getMethod());
-        $uri = '/' . ltrim((string) parse_url($request->getRequestUri(), PHP_URL_PATH), '/');
+        // The limits count by this path too: with another reading, '//x/login' would have a limit of its own.
+        $uri = $request->getPathInfo();
 
         if ($method === 'OPTIONS') {
             foreach ($this->routes as $route) {
                 if ($this->matchRoute($route['pattern'], $uri) !== null) {
-                    return $this->runPipeline($request, $route['middleware'], $route['handler']);
+                    // Only a question: the handler may change something.
+                    return $this->runPipeline($request, $route['middleware'], static fn (): Response => new Response('', 204));
                 }
             }
         }

@@ -15,6 +15,7 @@ use Libok\Framework\Middleware\IdempotencyMiddleware;
 use Libok\Framework\Middleware\JsonBodyMiddleware;
 use Libok\Framework\Middleware\OperatorMiddleware;
 use Libok\Framework\Middleware\OptionalAuthMiddleware;
+use Libok\Framework\Middleware\OriginCheckMiddleware;
 use Libok\Framework\Middleware\PermissionMiddleware;
 use Libok\Framework\Middleware\RateLimitMiddleware;
 use Libok\Framework\Middleware\RequestContextMiddleware;
@@ -23,6 +24,7 @@ use Libok\Framework\Middleware\SessionMiddleware;
 use Libok\Framework\Middleware\TenantResetMiddleware;
 use Libok\Framework\Middleware\TenantResolutionMiddleware;
 use Libok\Framework\Middleware\TransactionMiddleware;
+use Libok\Framework\Middleware\UploadRateLimitMiddleware;
 use Libok\Framework\Middleware\UserAdministrationMiddleware;
 use Libok\Infrastructure\Observability\RequestContext;
 use Psr\Log\LoggerInterface;
@@ -34,16 +36,24 @@ if (!defined('LIBOK_ROOT')) {
     require_once __DIR__ . '/bootstrap.php';
 }
 
+// Only these may say for whom they ask. X-Forwarded-Host is never believed.
+Request::setTrustedProxies(
+    array_values(array_filter(array_map('trim', explode(',', (string) ($_ENV['TRUSTED_PROXIES'] ?? ''))))),
+    Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+);
+
 $container = require __DIR__ . '/services.php';
 
 $middlewareRegistry = new MiddlewareRegistry($container);
 $middlewareRegistry->register('request_context', RequestContextMiddleware::class);
 $middlewareRegistry->register('cors', CorsMiddleware::class);
+$middlewareRegistry->register('origin', OriginCheckMiddleware::class);
 $middlewareRegistry->register('security', SecurityHeadersMiddleware::class);
 $middlewareRegistry->register('json', JsonBodyMiddleware::class);
 $middlewareRegistry->register('idempotency', IdempotencyMiddleware::class);
 $middlewareRegistry->register('ratelimit', RateLimitMiddleware::class);
 $middlewareRegistry->register('auth_ratelimit', AuthRateLimitMiddleware::class);
+$middlewareRegistry->register('upload_ratelimit', UploadRateLimitMiddleware::class);
 $middlewareRegistry->register('auth', AuthMiddleware::class);
 $middlewareRegistry->register('auth_optional', OptionalAuthMiddleware::class);
 $middlewareRegistry->register('operator', OperatorMiddleware::class);
@@ -65,7 +75,7 @@ $router->addGlobalMiddleware('tenant_reset');
 $registerApi = require __DIR__ . '/api_routes.php';
 $registerApi($router);
 
-$router->group('', ['session'], static function (Router $router): void {
+$router->group('', ['origin', 'session'], static function (Router $router): void {
     $registerHtml = require __DIR__ . '/routes.php';
     $registerHtml($router);
 });

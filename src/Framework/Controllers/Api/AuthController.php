@@ -12,6 +12,8 @@ use Libok\Application\UseCases\Auth\RefreshTokenUseCase;
 use Libok\Application\UseCases\Auth\SessionRenewedElsewhereException;
 use Libok\Application\UseCases\Auth\SessionService;
 use Libok\Application\UseCases\Auth\SessionTokenReusedException;
+use Libok\Application\UseCases\Auth\SignInGuard;
+use Libok\Application\UseCases\Auth\SignInPausedException;
 use Libok\Application\UseCases\RegisterUserUseCase;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Repositories\UserRepositoryInterface;
@@ -34,6 +36,7 @@ class AuthController extends BaseController
         private readonly UserRepositoryInterface $userRepository,
         private readonly JwtService $jwtService,
         private readonly SessionService $sessions,
+        private readonly SignInGuard $signIn,
     ) {
         $this->isProduction = (($_ENV['APP_ENV'] ?? 'production') === 'production');
     }
@@ -66,6 +69,20 @@ class AuthController extends BaseController
             $response = $this->json(['user' => $result['user']], 200, 'Login successful.');
             $this->setAccessTokenCookie($response, $result['access_token']);
             $this->setRefreshTokenCookie($response, $result['refresh_token']);
+
+            return $response;
+        } catch (SignInPausedException $e) {
+            if ($e->justStarted) {
+                $email = (string) $request->request->get('email', '');
+                $ip = $request->getClientIp() ?? 'unknown';
+                $userAgent = (string) $request->headers->get('User-Agent', '');
+                $request->attributes->set(
+                    TransactionMiddleware::AFTER_REFUSAL,
+                    fn () => $this->signIn->record($email, $ip, $userAgent),
+                );
+            }
+            $response = $this->error($e->getMessage(), 429, 'auth.sign_in_paused');
+            $response->headers->set('Retry-After', (string) $e->retryAfter);
 
             return $response;
         } catch (EmailNotConfirmedException $e) {

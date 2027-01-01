@@ -67,7 +67,7 @@ return static function (Router $router): void {
         $r->post('/invitations/accept', [InvitationController::class, 'accept'], ['ratelimit', 'auth_optional']);
 
         $tenant = ['auth', 'tenant'];
-        $r->post('/uploads', [UploadController::class, 'store'], [...$tenant, 'permission:files.upload']);
+        $r->post('/uploads', [UploadController::class, 'store'], [...$tenant, 'permission:files.upload', 'upload_ratelimit']);
 
         $r->get('/items', [ItemController::class, 'index'], [...$tenant, 'permission:items.read']);
         $r->post('/items', [ItemController::class, 'store'], [...$tenant, 'permission:items.create', 'idempotency']);
@@ -79,7 +79,7 @@ return static function (Router $router): void {
     // 'audit' stays inside 'transaction', so a change and its audit entry are saved together.
     // 'idempotency' goes last on a route: it needs the organization.
     $healthMiddleware = ['cors', 'security', 'json'];
-    $apiMiddleware = [...$healthMiddleware, 'transaction', 'audit'];
+    $apiMiddleware = [...$healthMiddleware, 'origin', 'transaction', 'audit'];
     foreach (['/api/v1', '/api'] as $prefix) {
         $router->group($prefix, $healthMiddleware, $health);
         $router->group($prefix, $apiMiddleware, $register);

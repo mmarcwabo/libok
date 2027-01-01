@@ -130,9 +130,10 @@ final class AuthApiTest extends KernelTestCase
 
     public function testLoginIsRateLimited(): void
     {
-        for ($i = 0; $i < 5; ++$i) {
-            $response = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
-                'email' => 'rate@example.test',
+        for ($i = 0; $i < 20; ++$i) {
+            // Two names of one route, and another email each time.
+            $response = $this->jsonRequest('POST', $i % 2 === 0 ? '/api/v1/auth/login' : '/api/auth/login', [], [], [
+                'email' => "rate{$i}@example.test",
                 'password' => 'password123',
             ]);
             self::assertSame(401, $response->getStatusCode());

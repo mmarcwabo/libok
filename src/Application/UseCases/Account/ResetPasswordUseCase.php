@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Libok\Application\UseCases\Account;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Application\UseCases\Auth\SignInGuard;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\AccountTokenPurpose;
 use Libok\Domain\Repositories\AccountTokenRepositoryInterface;
@@ -23,6 +24,7 @@ final class ResetPasswordUseCase
         private readonly UserRepositoryInterface $users,
         private readonly UserSessionRepositoryInterface $sessions,
         private readonly PasswordService $passwords,
+        private readonly SignInGuard $signIn,
         private readonly EntityManagerInterface $entityManager,
     ) {
     }
@@ -45,6 +47,7 @@ final class ResetPasswordUseCase
             // Also a change of email that someone else may have asked for.
             $this->tokens->deleteAll($user->getId());
             $this->sessions->endAll($user->getId());
+            $this->signIn->clear($user->getEmail());
 
             return $user;
         });

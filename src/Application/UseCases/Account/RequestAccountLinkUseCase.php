@@ -15,8 +15,9 @@ use Libok\Domain\Enums\AccountTokenPurpose;
 final class RequestAccountLinkUseCase
 {
     public const EVENT = 'account.link_requested';
-    private const PER_EMAIL = 3;
-    private const WINDOW = 3600;
+    /** For each kind of link, so that one kind cannot use up the emails of another. */
+    public const PER_EMAIL = 3;
+    public const WINDOW = 3600;
 
     public function __construct(
         private readonly OutboxWriterInterface $outbox,
