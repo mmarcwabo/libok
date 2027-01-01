@@ -136,3 +136,36 @@ Copying the built-in roles into each organization: every new permission would th
 
 **Date**
 2027-01-01
+
+## ADR-005 - Invitations
+
+**Status:** Accepted (owner, 2027-01-01)
+
+**Context**
+A person with an account could not join an organization or return to one (LB-12), and administrators had to choose passwords for new people.
+
+**Decision**
+- The link proves that an email arrived, not who is in front of the screen. It can create an account, but never opens an existing one: that person must be signed in.
+- The worker makes the secret when it sends the email. Only its hash is stored, so neither the outbox nor a database copy gives access.
+- The right to give the role is checked again on acceptance, for the person who invited.
+- One new case of reading across organizations, `invitation`: its policy shows the single row whose hash matches, for reading only.
+- An open invitation is a row. Accepting or cancelling deletes it, and the audit log keeps the history.
+- Two workers no longer take the same outbox event (`FOR UPDATE SKIP LOCKED`).
+
+**Alternatives considered**
+Using `MembershipStatus::INVITED`: a membership needs an account, and creating one before consent would reveal or reserve the email. A signed token without a table: it cannot be cancelled. Keeping an invitation valid after its sender leaves: someone removed could still bring people in.
+
+**Consequences**
+- `OrganizationMembershipRepositoryInterface` has two more methods for other implementations.
+- Built-in roles from manager up can invite at once. Custom roles need `users.invite`.
+- `FRONTEND_URL` and a running worker are required.
+- The email of an account is not confirmed at registration, and there is no password reset. If someone registered with another person's email, its owner cannot accept until a platform administrator removes that account.
+- Accepted risk until passwords can be changed: whoever created an account with `POST /users` may know its password, and can use it to enter every organization that the person joins later. Before invitations, such an account could not join a second organization.
+- Accepting locks in this order: account of who invited, invitation, memberships. Code that locks several of these must keep it.
+- Delivery is at least once: if the worker stops between sending and saving, the event stays in `processing` and the invitation must be sent again by hand.
+
+**Migration / rollback impact**
+`Version20270104120000` adds one table. `down()` drops it, with the open invitations.
+
+**Date**
+2027-01-01

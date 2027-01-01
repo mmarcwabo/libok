@@ -50,6 +50,16 @@ $mirrorKeys = array_merge($requiredEnv, [
     'JWT_ACCESS_TTL',
     'JWT_REFRESH_TTL',
     'JWT_ALGORITHM',
+    'APP_NAME',
+    'MAIL_TRANSPORT',
+    'MAIL_HOST',
+    'MAIL_PORT',
+    'MAIL_USER',
+    'MAIL_PASS',
+    'MAIL_ENCRYPTION',
+    'MAIL_FROM',
+    'MAIL_FROM_NAME',
+    'MAIL_SYNC',
 ]);
 
 foreach ($mirrorKeys as $key) {

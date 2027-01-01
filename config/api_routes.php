@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Libok\Framework\Controllers\Api\AccountController;
 use Libok\Framework\Controllers\Api\AuthController;
+use Libok\Framework\Controllers\Api\InvitationController;
 use Libok\Framework\Controllers\Api\ItemController;
 use Libok\Framework\Controllers\Api\RoleController;
 use Libok\Framework\Controllers\Api\UploadController;
@@ -43,6 +44,14 @@ return static function (Router $router): void {
         $r->get('/roles/{id}', [RoleController::class, 'show'], [...$userAdministration, 'permission:roles.read']);
         $r->patch('/roles/{id}', [RoleController::class, 'update'], [...$userAdministration, 'permission:roles.manage']);
         $r->delete('/roles/{id}', [RoleController::class, 'destroy'], [...$userAdministration, 'permission:roles.manage']);
+
+        $r->get('/invitations', [InvitationController::class, 'index'], [...$userAdministration, 'permission:users.invite']);
+        $r->post('/invitations', [InvitationController::class, 'store'], [...$userAdministration, 'permission:users.invite']);
+        $r->post('/invitations/{id}/resend', [InvitationController::class, 'resend'], [...$userAdministration, 'permission:users.invite']);
+        $r->delete('/invitations/{id}', [InvitationController::class, 'destroy'], [...$userAdministration, 'permission:users.invite']);
+        // For the person invited: the token is the permission.
+        $r->post('/invitations/lookup', [InvitationController::class, 'lookup'], ['ratelimit']);
+        $r->post('/invitations/accept', [InvitationController::class, 'accept'], ['ratelimit', 'auth_optional']);
 
         $tenant = ['auth', 'tenant'];
         $r->post('/uploads', [UploadController::class, 'store'], [...$tenant, 'permission:files.upload']);

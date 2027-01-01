@@ -11,6 +11,7 @@ use Libok\Application\UseCases\CreateUserUseCase;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
+use Libok\Domain\Repositories\OrganizationInvitationRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
 
 /**
@@ -21,6 +22,7 @@ final class CreateMemberUseCase
     public function __construct(
         private readonly CreateUserUseCase $createUser,
         private readonly OrganizationMembershipRepositoryInterface $memberships,
+        private readonly OrganizationInvitationRepositoryInterface $invitations,
         private readonly RoleSelector $roles,
         private readonly EntityManagerInterface $entityManager,
     ) {
@@ -48,6 +50,7 @@ final class CreateMemberUseCase
         $this->entityManager->beginTransaction();
         try {
             $selected = $this->roles->select($actor, $role ?? MembershipRole::MEMBER);
+            $this->invitations->deleteByEmail($email);
             $user = $this->createUser->execute($name, $email, $password, $platformRoles);
             $membership = new OrganizationMembership($actor->requireOrganization(), $user, $selected);
             $membership->setDefault(true);

@@ -15,6 +15,8 @@ final class RoutePermissionTest extends KernelTestCase
     private const PUBLIC = [
         'GET /health/live', 'GET /health/ready',
         'POST /auth/register', 'POST /auth/login', 'POST /auth/refresh', 'POST /auth/logout',
+        // With the token from the email, and a rate limit.
+        'POST /invitations/lookup', 'POST /invitations/accept',
     ];
 
     /** Signed in: shows the caller only what belongs to them. */
@@ -32,6 +34,8 @@ final class RoutePermissionTest extends KernelTestCase
     private const PERMISSIONS = [
         'GET /users' => 'users.read', 'POST /users' => 'users.create', 'GET /users/{id}' => 'users.read',
         'PATCH /users/{id}' => 'users.update', 'DELETE /users/{id}' => 'users.remove',
+        'GET /invitations' => 'users.invite', 'POST /invitations' => 'users.invite',
+        'POST /invitations/{id}/resend' => 'users.invite', 'DELETE /invitations/{id}' => 'users.invite',
         'GET /permissions' => 'roles.read', 'GET /roles' => 'roles.read', 'POST /roles' => 'roles.manage',
         'GET /roles/{id}' => 'roles.read', 'PATCH /roles/{id}' => 'roles.manage', 'DELETE /roles/{id}' => 'roles.manage',
         'POST /uploads' => 'files.upload',

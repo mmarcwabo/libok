@@ -6,9 +6,11 @@ namespace Libok\Infrastructure\Tenancy;
 
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Domain\Entities\OrganizationInvitation;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\OutboxEvent;
 use Libok\Domain\Enums\MembershipStatus;
+use Libok\Infrastructure\Persistence\PlatformSql;
 use Libok\Infrastructure\Services\AuditLogService;
 use Psr\Log\LoggerInterface;
 
@@ -81,8 +83,38 @@ final class CrossOrganizationAccess
     }
 
     /**
+     * Makes the organization of an invitation the current one. Nothing changes if no
+     * invitation has this token.
+     *
+     * @return string|null the id of the invitation
+     */
+    public function enterOrganizationOfInvitation(string $tokenHash): ?string
+    {
+        return $this->em->getConnection()->transactional(function () use ($tokenHash): ?string {
+            $found = $this->context->during(
+                CrossOrganizationCase::INVITATION,
+                fn (): ?array => $this->em->createQueryBuilder()
+                    ->select('i.id', 'i.organizationId')
+                    ->from(OrganizationInvitation::class, 'i')
+                    ->where('i.tokenHash = :hash')
+                    ->setParameter('hash', $tokenHash)
+                    ->getQuery()
+                    ->getOneOrNullResult(),
+                $tokenHash,
+            );
+            if ($found === null) {
+                return null;
+            }
+            $this->context->resolveForJob($found['organizationId']);
+            $this->record(CrossOrganizationCase::INVITATION, 'organization_invitations', $found['id']);
+
+            return $found['id'];
+        });
+    }
+
+    /**
      * Marks the oldest pending event as processing. The caller then works on it inside
-     * its own organization.
+     * its own organization. Two workers never get the same event.
      *
      * @return array{id: string, organization_id: string|null}|null
      */
@@ -90,17 +122,8 @@ final class CrossOrganizationAccess
     {
         $claimed = $this->em->getConnection()->transactional(function (): ?array {
             $event = $this->context->during(CrossOrganizationCase::OUTBOX_DISPATCH, function (): ?OutboxEvent {
-                $event = $this->em->createQueryBuilder()
-                    ->select('e')
-                    ->from(OutboxEvent::class, 'e')
-                    ->where('e.status = :status')
-                    ->andWhere('e.availableAt <= :now')
-                    ->orderBy('e.createdAt', 'ASC')
-                    ->setMaxResults(1)
-                    ->setParameter('status', OutboxEvent::STATUS_PENDING)
-                    ->setParameter('now', new \DateTimeImmutable(), Types::DATETIMETZ_IMMUTABLE)
-                    ->getQuery()
-                    ->getOneOrNullResult();
+                $id = $this->lockNextOutboxEvent();
+                $event = $id === null ? null : $this->em->getRepository(OutboxEvent::class)->findOneBy(['id' => $id]);
                 if (!$event instanceof OutboxEvent) {
                     return null;
                 }
@@ -124,6 +147,34 @@ final class CrossOrganizationAccess
         $this->context->reset();
 
         return $claimed;
+    }
+
+    private function lockNextOutboxEvent(): ?string
+    {
+        $connection = $this->em->getConnection();
+        $platform = $connection->getDatabasePlatform();
+        $sql = $connection->createQueryBuilder()
+            ->select('id')
+            ->from('outbox_events')
+            ->where('status = :status')
+            ->andWhere('available_at <= :now')
+            ->orderBy('created_at', 'ASC')
+            ->setMaxResults(1)
+            ->getSQL();
+        $sql .= match (true) {
+            // Another worker has it: take the one after, without waiting.
+            PlatformSql::isPostgreSQL($platform) => ' FOR UPDATE SKIP LOCKED',
+            PlatformSql::isMySQL($platform) => ' FOR UPDATE',
+            // SQLite has one writer at a time and no row locks.
+            default => '',
+        };
+        $id = $connection->fetchOne(
+            $sql,
+            ['status' => OutboxEvent::STATUS_PENDING, 'now' => new \DateTimeImmutable()],
+            ['now' => Types::DATETIMETZ_IMMUTABLE],
+        );
+
+        return $id === false ? null : (string) $id;
     }
 
     private function record(CrossOrganizationCase $case, string $objectType, string $objectId): void

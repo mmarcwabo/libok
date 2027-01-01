@@ -17,7 +17,7 @@ final class DeleteRoleUseCase
     }
 
     /**
-     * @throws \InvalidArgumentException if a member still has the role
+     * @throws \InvalidArgumentException if a member or an invitation still has the role
      */
     public function execute(UserAdministrator $actor, string $id): bool
     {
@@ -27,7 +27,7 @@ final class DeleteRoleUseCase
             if ($role !== null) {
                 $actor->assertCanDefineRole($role->getLevel(), []);
                 if ($this->roles->isUsed($role)) {
-                    throw new \InvalidArgumentException('Members still have this role.');
+                    throw new \InvalidArgumentException('Members or invitations still have this role.');
                 }
                 $this->roles->delete($role);
             }

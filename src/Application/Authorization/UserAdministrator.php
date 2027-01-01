@@ -76,6 +76,13 @@ final class UserAdministrator
         }
     }
 
+    public function assertCanInvite(): void
+    {
+        if (!$this->access->allows('users.invite')) {
+            throw new \DomainException('You cannot invite people.');
+        }
+    }
+
     /**
      * @param list<string> $added permissions the role does not have yet
      */

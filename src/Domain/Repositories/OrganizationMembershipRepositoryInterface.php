@@ -7,7 +7,7 @@ namespace Libok\Domain\Repositories;
 use Libok\Domain\Entities\OrganizationMembership;
 
 /**
- * Removed memberships are ended: no method here returns or counts them.
+ * Removed memberships are ended: only findEvenRemovedForUpdate() returns them.
  */
 interface OrganizationMembershipRepositoryInterface
 {
@@ -17,6 +17,13 @@ interface OrganizationMembershipRepositoryInterface
      * Reads the latest state and keeps others from changing it until the transaction ends.
      */
     public function findInOrganizationForUpdate(string $organizationId, string $userId): ?OrganizationMembership;
+
+    /**
+     * To give someone who left their membership back: there is one per person and organization.
+     */
+    public function findEvenRemovedForUpdate(string $organizationId, string $userId): ?OrganizationMembership;
+
+    public function findInOrganizationByEmail(string $organizationId, string $email): ?OrganizationMembership;
 
     /**
      * For the person themselves, before an organization is chosen.

@@ -21,6 +21,7 @@ interface OrganizationRoleRepositoryInterface
     /** @return list<OrganizationRole> */
     public function findAll(): array;
 
+    /** By a membership or an open invitation. */
     public function isUsed(OrganizationRole $role): bool;
 
     /**

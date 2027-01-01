@@ -12,6 +12,7 @@ use Libok\Domain\Entities\IdempotencyKey;
 use Libok\Domain\Entities\Item;
 use Libok\Domain\Entities\ItemNote;
 use Libok\Domain\Entities\Organization;
+use Libok\Domain\Entities\OrganizationInvitation;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\OrganizationRole;
 use Libok\Domain\Entities\OutboxEvent;
@@ -30,7 +31,7 @@ use Tests\Framework\PostgreSqlFixtures;
 final class RowLevelSecurityTest extends KernelTestCase
 {
     private const TENANT_TABLES = [
-        'items', 'item_notes', 'organization_memberships', 'organization_roles', 'outbox_events', 'idempotency_keys', 'audit_logs',
+        'items', 'item_notes', 'organization_memberships', 'organization_roles', 'organization_invitations', 'outbox_events', 'idempotency_keys', 'audit_logs',
     ];
 
     private Connection $application;
@@ -41,6 +42,9 @@ final class RowLevelSecurityTest extends KernelTestCase
 
     /** @var array<string, string> */
     private array $items = [];
+
+    /** @var array<string, string> */
+    private array $tokens = [];
 
     protected function setUp(): void
     {
@@ -65,6 +69,7 @@ final class RowLevelSecurityTest extends KernelTestCase
             $audit->recordInOrganization($organization->getId());
             foreach ([
                 new OrganizationRole($organization->getId(), 'Role of ' . $slug, MembershipRole::MEMBER, []),
+                $invitation = new OrganizationInvitation($organization->getId(), 'new@example.test', MembershipRole::MEMBER, $shared),
                 new ItemNote($item, 'Note of ' . $slug),
                 new OrganizationMembership($organization, $shared, MembershipRole::MEMBER),
                 new OutboxEvent('unknown', [], organizationId: $organization->getId()),
@@ -73,6 +78,7 @@ final class RowLevelSecurityTest extends KernelTestCase
             ] as $row) {
                 $fixtures->persist($row);
             }
+            $this->tokens[$slug] = $invitation->issueToken();
             $fixtures->flush();
             $this->organizations[$slug] = $organization->getId();
             $this->items[$slug] = $item->getId();
@@ -184,6 +190,28 @@ final class RowLevelSecurityTest extends KernelTestCase
             [$roles[$this->organizations['a']]],
         ));
         $this->assertRefused('UPDATE organization_memberships SET role_id = ?', [$roles[$this->organizations['b']]], '23503');
+    }
+
+    public function testATokenShowsItsInvitationOnlyAndChangesNothing(): void
+    {
+        $this->application->beginTransaction();
+        $this->context->during(CrossOrganizationCase::INVITATION, function (): void {
+            self::assertSame(
+                [$this->organizations['a']],
+                $this->application->fetchFirstColumn('SELECT organization_id FROM organization_invitations'),
+            );
+            $this->assertChangesNothing("UPDATE organization_invitations SET role = 'owner'");
+            $this->assertChangesNothing('DELETE FROM organization_invitations');
+            self::assertSame(0, (int) $this->application->fetchOne('SELECT COUNT(*) FROM organization_memberships'));
+        }, OrganizationInvitation::hash($this->tokens['a']));
+        self::assertSame(0, (int) $this->application->fetchOne('SELECT COUNT(*) FROM organization_invitations'));
+    }
+
+    public function testAnInvitationCannotUseARoleOfAnotherOrganization(): void
+    {
+        $roles = PostgreSqlFixtures::connection()->fetchAllKeyValue('SELECT organization_id, id FROM organization_roles');
+        $this->actIn('a');
+        $this->assertRefused('UPDATE organization_invitations SET role_id = ?', [$roles[$this->organizations['b']]], '23503');
     }
 
     public function testTheAuditLogCannotBeChanged(): void

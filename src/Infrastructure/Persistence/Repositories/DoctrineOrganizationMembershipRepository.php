@@ -33,9 +33,36 @@ final class DoctrineOrganizationMembershipRepository implements OrganizationMemb
 
     public function findInOrganizationForUpdate(string $organizationId, string $userId): ?OrganizationMembership
     {
-        $membership = $this->ofUser($organizationId, $userId)
+        $membership = $this->findEvenRemovedForUpdate($organizationId, $userId);
+
+        return $membership?->getStatus() === MembershipStatus::REMOVED ? null : $membership;
+    }
+
+    public function findEvenRemovedForUpdate(string $organizationId, string $userId): ?OrganizationMembership
+    {
+        // No join: it would lock the account too, and two requests could then block each other.
+        $membership = $this->entityManager->createQueryBuilder()
+            ->select('m')
+            ->from(OrganizationMembership::class, 'm')
+            ->where('IDENTITY(m.organization) = :organization')
+            ->andWhere('IDENTITY(m.user) = :user')
+            ->setParameter('organization', $organizationId)
+            ->setParameter('user', $userId)
+            ->getQuery()
             ->setLockMode(LockMode::PESSIMISTIC_WRITE)
             ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
+
+        return $membership instanceof OrganizationMembership ? $membership : null;
+    }
+
+    public function findInOrganizationByEmail(string $organizationId, string $email): ?OrganizationMembership
+    {
+        $membership = $this->inOrganization($organizationId)
+            ->select('m', 'u')
+            ->andWhere('u.email = :email')
+            ->setParameter('email', $email)
+            ->getQuery()
             ->getOneOrNullResult();
 
         return $membership instanceof OrganizationMembership ? $membership : null;

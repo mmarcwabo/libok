@@ -9,6 +9,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\Exception\AbortMigration;
 use Libok\Migrations\Version20270102120000;
 use Libok\Migrations\Version20270103120000;
+use Libok\Migrations\Version20270104120000;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Tests\Framework\KernelTestCase;
@@ -93,6 +94,7 @@ final class MigrationGuardTest extends KernelTestCase
         $this->addHolder('built-in', 'active', null);
         $this->admin->executeStatement('SET LOCAL ROLE ' . $this->admin->quoteIdentifier((string) $_ENV['DB_MIGRATION_USER']));
 
+        $this->execute('down', Version20270104120000::class);
         $this->execute('down', Version20270103120000::class);
 
         $this->admin->executeStatement('RESET ROLE');
@@ -120,6 +122,7 @@ final class MigrationGuardTest extends KernelTestCase
         $owner = $this->admin->quoteIdentifier((string) $_ENV['DB_MIGRATION_USER']);
         $application = $this->admin->quoteIdentifier($this->applicationRole);
         $this->admin->executeStatement('SET LOCAL ROLE ' . $owner);
+        $this->execute('down', Version20270104120000::class);
         $this->execute('down', Version20270103120000::class);
         $this->execute('down');
         $this->admin->executeStatement('GRANT ALL ON ALL TABLES IN SCHEMA public TO ' . $application . ' WITH GRANT OPTION');
@@ -143,7 +146,7 @@ final class MigrationGuardTest extends KernelTestCase
         self::assertNull($this->admin->fetchOne("SELECT organization_id FROM outbox_events WHERE id = 'old'"));
     }
 
-    /** @param class-string<Version20270102120000|Version20270103120000> $version */
+    /** @param class-string<Version20270102120000|Version20270103120000|Version20270104120000> $version */
     private function execute(string $direction, string $version = Version20270102120000::class): void
     {
         $migration = new $version($this->admin, new NullLogger());

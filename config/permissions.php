@@ -21,6 +21,7 @@ return [
 
     'users.read' => MembershipRole::MANAGER,
     'users.create' => MembershipRole::MANAGER,
+    'users.invite' => MembershipRole::MANAGER,
     'users.update' => MembershipRole::MANAGER,
     'users.remove' => MembershipRole::MANAGER,
 
