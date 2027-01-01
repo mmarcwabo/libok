@@ -6,6 +6,10 @@ namespace Tests\Framework;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Libok\Domain\Entities\Organization;
+use Libok\Domain\Entities\OrganizationMembership;
+use Libok\Domain\Entities\User;
+use Libok\Domain\Enums\MembershipRole;
 use Libok\Framework\Core\Application;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -13,10 +17,68 @@ use Symfony\Component\HttpFoundation\Response;
 
 abstract class KernelTestCase extends TestCase
 {
+    /** When set, every request goes through this one instance, as in a long-running process. */
+    protected ?Application $sharedApplication = null;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->clearRateLimitCache();
+        $this->resetSharedState();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->sharedApplication = null;
+        $this->resetSharedState();
+        // Each PostgreSQL boot opens a connection; free those held by reference cycles.
+        gc_collect_cycles();
+        parent::tearDown();
+    }
+
+    /**
+     * In-memory SQLite shares one entity manager and tenant context for the whole run.
+     */
+    private function resetSharedState(): void
+    {
+        if (!function_exists('isMemorySqlite') || !isMemorySqlite()) {
+            return;
+        }
+        sharedTenantContext()->reset();
+        $entityManager = buildEntityManager();
+        if ($entityManager->getFilters()->isEnabled('tenant')) {
+            $entityManager->getFilters()->disable('tenant');
+        }
+        $entityManager->clear();
+    }
+
+    /**
+     * Requests clear the entity manager, so stored records are always reloaded here
+     * instead of reusing objects from before a request.
+     */
+    protected function addMembership(
+        string $organizationId,
+        string $email,
+        MembershipRole $role,
+        bool $default = true,
+    ): void {
+        $entityManager = $this->entityManager();
+        $organization = $entityManager->find(Organization::class, $organizationId);
+        $user = $entityManager->getRepository(User::class)->findOneBy(['email' => $email]);
+        self::assertInstanceOf(Organization::class, $organization);
+        self::assertInstanceOf(User::class, $user);
+        $membership = new OrganizationMembership($organization, $user, $role);
+        $membership->setDefault($default);
+        $entityManager->persist($membership);
+        $entityManager->flush();
+        $entityManager->clear();
+    }
+
+    protected function entityManager(): EntityManagerInterface
+    {
+        $container = require dirname(__DIR__, 2) . '/config/services.php';
+
+        return $container->get(EntityManagerInterface::class);
     }
 
     protected function bootApplication(): Application
@@ -40,6 +102,9 @@ abstract class KernelTestCase extends TestCase
         $container = require dirname(__DIR__, 2) . '/config/services.php';
         /** @var EntityManagerInterface $entityManager */
         $entityManager = $container->get(EntityManagerInterface::class);
+        if (!isMemorySqlite() && !str_ends_with((string) ($_ENV['DB_NAME'] ?? ''), '_test')) {
+            self::fail('Tests drop every table: DB_NAME must end with _test.');
+        }
         $connection = $entityManager->getConnection();
         while ($connection->isTransactionActive()) {
             $connection->rollBack();
@@ -77,7 +142,7 @@ abstract class KernelTestCase extends TestCase
         }
         $request = Request::create($uri, $method, [], $cookies, [], $server, $content);
 
-        return $this->bootApplication()->handle($request);
+        return ($this->sharedApplication ?? $this->bootApplication())->handle($request);
     }
 
     /**
@@ -101,7 +166,7 @@ abstract class KernelTestCase extends TestCase
         }
         $request = Request::create($uri, $method, $parameters, $cookies, $files, $server);
 
-        return $this->bootApplication()->handle($request);
+        return ($this->sharedApplication ?? $this->bootApplication())->handle($request);
     }
 
     /**

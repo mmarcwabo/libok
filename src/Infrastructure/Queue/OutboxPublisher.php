@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libok\Infrastructure\Queue;
 
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Libok\Application\Contracts\MailerInterface;
 use Libok\Domain\Entities\OutboxEvent;
@@ -58,7 +59,7 @@ final class OutboxPublisher
             ->orderBy('e.createdAt', 'ASC')
             ->setMaxResults(1)
             ->setParameter('status', OutboxEvent::STATUS_PENDING)
-            ->setParameter('now', new \DateTimeImmutable())
+            ->setParameter('now', new \DateTimeImmutable(), Types::DATETIMETZ_IMMUTABLE)
             ->getQuery()
             ->getOneOrNullResult();
 

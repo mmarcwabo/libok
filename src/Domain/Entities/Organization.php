@@ -31,10 +31,10 @@ class Organization
     #[ORM\Column(type: 'string', length: 253, nullable: true)]
     private ?string $host = null;
 
-    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
-    #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'updated_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $updatedAt;
 
     public function __construct(string $name, string $slug, ?string $host = null)

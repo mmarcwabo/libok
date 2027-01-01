@@ -41,10 +41,10 @@ class IdempotencyKey
     #[ORM\Column(name: 'response_body', type: 'text', nullable: true)]
     private ?string $responseBody = null;
 
-    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
-    #[ORM\Column(name: 'expires_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'expires_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $expiresAt;
 
     public function __construct(string $key, string $organizationId, string $actorId, string $requestHash, \DateTimeImmutable $expiresAt)

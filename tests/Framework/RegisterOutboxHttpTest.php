@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
-use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\OutboxEvent;
 use Libok\Infrastructure\Queue\KernelWorker;
 use Libok\Infrastructure\Queue\OutboxPublisher;
@@ -76,12 +75,5 @@ final class RegisterOutboxHttpTest extends KernelTestCase
         $event = $this->entityManager()->getRepository(OutboxEvent::class)->findOneBy(['type' => 'user.registered']);
         self::assertInstanceOf(OutboxEvent::class, $event);
         self::assertSame(OutboxEvent::STATUS_PUBLISHED, $event->getStatus());
-    }
-
-    private function entityManager(): EntityManagerInterface
-    {
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-
-        return $container->get(EntityManagerInterface::class);
     }
 }

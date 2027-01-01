@@ -67,6 +67,45 @@ components:
         created_at:
           type: string
           format: date-time
+        organization_role:
+          description: Role in the current organization. Absent when a platform administrator names no organization.
+          allOf:
+            - $ref: "#/components/schemas/OrganizationRole"
+    OrganizationRole:
+      type: string
+      enum: [owner, admin, manager, member]
+    UserCreate:
+      type: object
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        role:
+          description: Must be below the caller's rank. Defaults to member.
+          allOf:
+            - $ref: "#/components/schemas/OrganizationRole"
+        roles:
+          type: array
+          description: Platform roles. Anything above member needs a platform administrator.
+          items:
+            type: string
+            enum: [super_admin, admin, manager, member]
+    UserUpdate:
+      type: object
+      description: In an organization, omitted fields keep their value. Without one, name and email are required.
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/OrganizationRole"
 paths:
   /health/live:
     get:
@@ -152,7 +191,8 @@ paths:
           description: Rejected path or MIME type
   /users:
     get:
-      summary: List users
+      summary: List the members of the current organization
+      description: A platform administrator who sends no X-Organization header works on all accounts.
       parameters:
         - name: page
           in: query
@@ -170,20 +210,45 @@ paths:
           schema:
             type: string
             default: created_at:desc
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
       responses:
         "200":
           description: Paginated users
         "401":
           description: Authentication required
         "403":
-          description: Operator role required
+          description: No active membership, or the organization role is member
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
     post:
-      summary: Create a user
+      summary: Create a user in the current organization
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreate"
       responses:
         "201":
           description: Created
+        "400":
+          description: Invalid input
         "403":
-          description: Operator role required
+          description: Role equal to or above the caller's rank, or platform role refused
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
+        "409":
+          description: Email already exists
   /users/{id}:
     parameters:
       - name: id
@@ -192,27 +257,51 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: X-Organization
+        in: header
+        description: Organization id or slug. Defaults to the caller's default membership.
+        schema:
+          type: string
     get:
-      summary: Get a user
+      summary: Get a member of the current organization
       responses:
         "200":
           description: User
+        "403":
+          description: No active membership, or the organization role is member
         "404":
-          description: Not found
+          description: Unknown id, or user of another organization
     patch:
-      summary: Update a user
+      summary: Update a member of the current organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
       responses:
         "200":
           description: Updated
+        "400":
+          description: Invalid input
+        "403":
+          description: Target of equal or higher rank, role refused, or account used elsewhere
         "404":
-          description: Not found
+          description: Unknown id, or user of another organization
+        "409":
+          description: Email already exists
     delete:
-      summary: Delete a user
+      summary: End a membership of the current organization
+      description: The account is kept. A platform administrator who sends no X-Organization header deletes the account.
       responses:
         "204":
-          description: Deleted
+          description: Membership ended
+        "403":
+          description: Target of equal or higher rank
         "404":
-          description: Not found
+          description: Unknown id, or user of another organization
+        "409":
+          description: You cannot remove yourself
   /items:
     get:
       summary: List items in the current organization

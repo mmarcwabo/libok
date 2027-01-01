@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libok\Infrastructure\Persistence\Repositories;
 
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
 use Libok\Domain\Entities\AuditLog;
@@ -66,18 +67,18 @@ class DoctrineAuditLogRepository implements AuditLogRepositoryInterface
 
         if (!empty($filters['date_from'])) {
             $dateFrom = $filters['date_from'] instanceof \DateTimeInterface
-                ? $filters['date_from']
+                ? \DateTimeImmutable::createFromInterface($filters['date_from'])
                 : new \DateTimeImmutable((string) $filters['date_from']);
             $qb->andWhere('al.createdAt >= :dateFrom')
-               ->setParameter('dateFrom', $dateFrom);
+               ->setParameter('dateFrom', $dateFrom, Types::DATETIMETZ_IMMUTABLE);
         }
 
         if (!empty($filters['date_to'])) {
             $dateTo = $filters['date_to'] instanceof \DateTimeInterface
-                ? $filters['date_to']
+                ? \DateTimeImmutable::createFromInterface($filters['date_to'])
                 : new \DateTimeImmutable((string) $filters['date_to']);
             $qb->andWhere('al.createdAt <= :dateTo')
-               ->setParameter('dateTo', $dateTo);
+               ->setParameter('dateTo', $dateTo, Types::DATETIMETZ_IMMUTABLE);
         }
 
         return $qb;

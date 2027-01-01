@@ -42,7 +42,7 @@ class AuditLog
     #[ORM\Column(name: 'request_id', type: 'string', length: 64, nullable: true)]
     private ?string $requestId = null;
 
-    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
     public function getId(): string

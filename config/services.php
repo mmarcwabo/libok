@@ -27,11 +27,17 @@ use Libok\Application\UseCases\FindItemUseCase;
 use Libok\Application\UseCases\FindUserUseCase;
 use Libok\Application\UseCases\ListItemsUseCase;
 use Libok\Application\UseCases\ListUsersUseCase;
+use Libok\Application\UseCases\Membership\CreateMemberUseCase;
+use Libok\Application\UseCases\Membership\FindMemberUseCase;
+use Libok\Application\UseCases\Membership\ListMembersUseCase;
+use Libok\Application\UseCases\Membership\RemoveMemberUseCase;
+use Libok\Application\UseCases\Membership\UpdateMemberUseCase;
 use Libok\Application\UseCases\RegisterUserUseCase;
 use Libok\Application\UseCases\UpdateItemUseCase;
 use Libok\Application\UseCases\UpdateUserUseCase;
 use Libok\Domain\Repositories\AuditLogRepositoryInterface;
 use Libok\Domain\Repositories\ItemRepositoryInterface;
+use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
 use Libok\Domain\Repositories\RefreshTokenRepositoryInterface;
 use Libok\Domain\Repositories\UserRepositoryInterface;
 use Libok\Framework\Controllers\Api\AuthController as ApiAuthController;
@@ -48,6 +54,7 @@ use Libok\Framework\Middleware\OperatorMiddleware;
 use Libok\Framework\Middleware\RateLimitMiddleware;
 use Libok\Framework\Middleware\TenantResetMiddleware;
 use Libok\Framework\Middleware\TenantResolutionMiddleware;
+use Libok\Framework\Middleware\UserAdministrationMiddleware;
 use Libok\Infrastructure\Cache\FilesystemCacheStore;
 use Libok\Infrastructure\Cache\FixedWindowRateLimiter;
 use Libok\Infrastructure\Mail\MailerService;
@@ -60,6 +67,7 @@ use Libok\Infrastructure\Persistence\Filters\TenantFilter;
 use Libok\Infrastructure\Persistence\Listeners\TenantAssignmentSubscriber;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineAuditLogRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
+use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationMembershipRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineRefreshTokenRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
 use Libok\Infrastructure\Queue\EmailJobHandler;
@@ -253,6 +261,7 @@ $containerBuilder->addDefinitions([
     UserRepositoryInterface::class => DI\autowire(DoctrineUserRepository::class),
     RefreshTokenRepositoryInterface::class => DI\autowire(DoctrineRefreshTokenRepository::class),
     AuditLogRepositoryInterface::class => DI\autowire(DoctrineAuditLogRepository::class),
+    OrganizationMembershipRepositoryInterface::class => DI\autowire(DoctrineOrganizationMembershipRepository::class),
     ItemRepositoryInterface::class => DI\autowire(DoctrineItemRepository::class),
     LoginUseCase::class => DI\autowire(),
     LogoutUseCase::class => DI\autowire(),
@@ -272,6 +281,11 @@ $containerBuilder->addDefinitions([
     CreateUserUseCase::class => DI\autowire(),
     UpdateUserUseCase::class => DI\autowire(),
     DeleteUserUseCase::class => DI\autowire(),
+    CreateMemberUseCase::class => DI\autowire(),
+    FindMemberUseCase::class => DI\autowire(),
+    ListMembersUseCase::class => DI\autowire(),
+    RemoveMemberUseCase::class => DI\autowire(),
+    UpdateMemberUseCase::class => DI\autowire(),
     CreateItemUseCase::class => DI\autowire(),
     ListItemsUseCase::class => DI\autowire(),
     FindItemUseCase::class => DI\autowire(),
@@ -279,6 +293,7 @@ $containerBuilder->addDefinitions([
     DeleteItemUseCase::class => DI\autowire(),
     TenantResetMiddleware::class => DI\autowire(),
     TenantResolutionMiddleware::class => DI\autowire(),
+    UserAdministrationMiddleware::class => DI\autowire(),
     HealthController::class => DI\autowire(),
     AuthController::class => DI\autowire(),
     ApiAuthController::class => DI\autowire(),

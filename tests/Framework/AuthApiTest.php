@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Framework;
 
-use Doctrine\ORM\EntityManagerInterface;
 use Libok\Domain\Entities\User;
 
 final class AuthApiTest extends KernelTestCase
@@ -144,12 +143,5 @@ final class AuthApiTest extends KernelTestCase
         self::assertNotEmpty($limited->headers->get('Retry-After'));
         $payload = $this->decode((string) $limited->getContent());
         self::assertSame('rate_limited', $payload['code']);
-    }
-
-    private function entityManager(): EntityManagerInterface
-    {
-        $container = require dirname(__DIR__, 2) . '/config/services.php';
-
-        return $container->get(EntityManagerInterface::class);
     }
 }

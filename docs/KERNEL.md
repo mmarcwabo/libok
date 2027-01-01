@@ -12,6 +12,7 @@ These belong in every product:
 - Envelope `{success, data, message}` / `{success, false, message, code}`
 - PHP-DI, Doctrine migrations, UUID ids
 - Cookie JWT auth; roles loaded from the database, not from token claims
+- Clean state per request: the tenant context and Doctrine's loaded records are cleared first
 - Health `live` / `ready`, JSON logs on stderr
 - Uploads with MIME + path checks
 - Mail port, filesystem queue, transactional outbox, `bin/libok worker`
@@ -29,6 +30,37 @@ Turn these on only when the product needs them:
 | Sample `Item` | Tenant-owned CRUD at `/api/v1/items` so a new clone is not empty |
 
 Tenancy is a module, not a hidden global. If you are single-tenant, leave organizations unused and do not put `tenant` on routes.
+
+## Users and ranks
+
+`/api/v1/users` works on the members of the current organization. Authority comes from the **membership** role there; platform-wide `admin` and `manager` roles give no access.
+
+Ranks: `owner` > `admin` > `manager` > `member`.
+
+| Rule | Effect |
+|---|---|
+| Owner, admin and manager can list and read all members | A plain member gets 403 |
+| Creating, changing and removing need a strictly higher rank | Equal or higher rank: 403. This includes your own record |
+| `role` sets the organization role | It must be below your own rank |
+| `roles` sets platform roles, at creation only | Anything above `member` needs a platform administrator (`super_admin`) |
+| `DELETE` ends the membership | The account is kept |
+| Name and email belong to the account | An organization can change them only if the person is in no other organization and has no platform role above `member` |
+| User of another organization | Same 404 as an unknown id |
+
+A platform administrator who sends `X-Organization` acts in that organization, member or not. Without the header they work on all accounts, and `DELETE` then deletes the account. The HTML user screens work on all accounts, so only platform administrators can open them.
+
+A person removed from an organization cannot be added back through this API: their email still exists (409). That needs an invitation flow.
+
+## Tenant-safe lookups
+
+PHP may keep running between requests (workers, FrankenPHP, Swoole). In a repository for a tenant-owned entity:
+
+- Look up by id with a query, as `DoctrineItemRepository::findById` does. `EntityManager::find()` returns a record already in memory **without** applying `TenantFilter`.
+- Do not keep entities in services between requests. They are detached when the next request starts.
+- Doctrine closes the entity manager when a write fails in the database, and it cannot be reopened. A long-running runner must then build a new application (`config/app.php`), otherwise every later write fails with 500. Check `EntityManagerInterface::isOpen()` after each request. Libok ships no such runner yet; PHP-FPM is not affected.
+- `OrganizationMembership` is not covered by the filter. Name the organization in every query.
+
+Map dates as `datetimetz_immutable`, and pass `Types::DATETIMETZ_IMMUTABLE` when a date is a query parameter. Without it PostgreSQL reads the value in the session time zone.
 
 ## What does not belong here
 

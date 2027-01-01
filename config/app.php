@@ -18,6 +18,7 @@ use Libok\Framework\Middleware\SecurityHeadersMiddleware;
 use Libok\Framework\Middleware\SessionMiddleware;
 use Libok\Framework\Middleware\TenantResetMiddleware;
 use Libok\Framework\Middleware\TenantResolutionMiddleware;
+use Libok\Framework\Middleware\UserAdministrationMiddleware;
 use Libok\Infrastructure\Observability\RequestContext;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -43,6 +44,7 @@ $middlewareRegistry->register('operator', OperatorMiddleware::class);
 $middlewareRegistry->register('audit', AuditMiddleware::class);
 $middlewareRegistry->register('tenant_reset', TenantResetMiddleware::class);
 $middlewareRegistry->register('tenant', TenantResolutionMiddleware::class);
+$middlewareRegistry->register('user_administration', UserAdministrationMiddleware::class);
 $middlewareRegistry->register('session', SessionMiddleware::class);
 
 $router = new Router($container, $middlewareRegistry);

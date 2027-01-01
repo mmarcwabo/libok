@@ -21,10 +21,20 @@ class UserController extends BaseController
     {
     }
 
+    /**
+     * These screens act on every account of every organization.
+     */
     private function guard(): ?Response
     {
-        if (!isset($_SESSION['user_id'])) {
+        $userId = $_SESSION['user_id'] ?? null;
+        $user = is_string($userId)
+            ? (new DoctrineUserRepository($this->entityManager))->findById($userId)
+            : null;
+        if ($user === null || !$user->isActive()) {
             return new RedirectResponse('/login');
+        }
+        if (!$user->isPlatformAdministrator()) {
+            return $this->render('users/forbidden')->setStatusCode(403);
         }
 
         return null;

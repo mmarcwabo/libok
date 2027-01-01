@@ -40,15 +40,31 @@ final class TenantResolutionMiddleware implements MiddlewareInterface
             return $this->forbidden('The request host conflicts with the authenticated membership.');
         }
 
-        $this->context->resolve($organization, $membership);
+        $this->enterOrganization($request, $organization, $membership);
+
+        return $next($request);
+    }
+
+    /**
+     * Scopes the rest of the request to one organization. Callers must have authorized it:
+     * a null membership is for a platform administrator acting in an organization.
+     */
+    public function enterOrganization(
+        Request $request,
+        Organization $organization,
+        ?OrganizationMembership $membership = null,
+    ): void {
+        if ($membership !== null) {
+            $this->context->resolve($organization, $membership);
+        } else {
+            $this->context->resolveForPlatformAdministrator($organization);
+        }
         $filters = $this->em->getFilters();
         $filter = $filters->isEnabled('tenant') ? $filters->getFilter('tenant') : $filters->enable('tenant');
         $filter->setParameter('organization_id', $organization->getId());
         $request->attributes->set('tenant_id', $organization->getId());
         $request->attributes->set('tenant', $organization);
         $request->attributes->set('tenant_membership', $membership);
-
-        return $next($request);
     }
 
     private function resolveMembership(Request $request, User $user): ?OrganizationMembership

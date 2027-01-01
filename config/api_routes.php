@@ -23,12 +23,12 @@ return static function (Router $router): void {
 
         $r->post('/uploads', [UploadController::class, 'store'], ['auth']);
 
-        $operator = ['auth', 'operator'];
-        $r->get('/users', [UserController::class, 'index'], $operator);
-        $r->post('/users', [UserController::class, 'store'], $operator);
-        $r->get('/users/{id}', [UserController::class, 'show'], $operator);
-        $r->patch('/users/{id}', [UserController::class, 'update'], $operator);
-        $r->delete('/users/{id}', [UserController::class, 'destroy'], $operator);
+        $userAdministration = ['auth', 'user_administration'];
+        $r->get('/users', [UserController::class, 'index'], $userAdministration);
+        $r->post('/users', [UserController::class, 'store'], $userAdministration);
+        $r->get('/users/{id}', [UserController::class, 'show'], $userAdministration);
+        $r->patch('/users/{id}', [UserController::class, 'update'], $userAdministration);
+        $r->delete('/users/{id}', [UserController::class, 'destroy'], $userAdministration);
 
         $tenant = ['auth', 'tenant'];
         $r->get('/items', [ItemController::class, 'index'], $tenant);

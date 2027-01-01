@@ -11,7 +11,8 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Clears tenant state at the start of every request so a shared EntityManager cannot leak filters.
+ * Clears tenant and persistence state at the start of every request, so a shared EntityManager
+ * cannot leak filters or already loaded records when PHP keeps running between requests.
  */
 final class TenantResetMiddleware implements MiddlewareInterface
 {
@@ -28,6 +29,8 @@ final class TenantResetMiddleware implements MiddlewareInterface
         if ($filters->isEnabled('tenant')) {
             $filters->disable('tenant');
         }
+
+        $this->em->clear();
 
         return $next($request);
     }

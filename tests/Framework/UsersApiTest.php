@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace Tests\Framework;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Domain\Entities\Organization;
 use Libok\Domain\Entities\User;
+use Libok\Domain\Enums\MembershipRole;
 
 final class UsersApiTest extends KernelTestCase
 {
+    private string $organizationId = '';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -40,6 +44,7 @@ final class UsersApiTest extends KernelTestCase
             'email' => 'second-users@example.test',
             'password' => 'password123',
         ]);
+        $this->addMembership($this->organizationId, 'second-users@example.test', MembershipRole::MEMBER);
 
         $response = $this->jsonRequest('GET', '/api/v1/users?per_page=1&sort=created_at:desc', [], $cookies);
         self::assertSame(200, $response->getStatusCode());
@@ -102,6 +107,12 @@ final class UsersApiTest extends KernelTestCase
         $reloaded = $entityManager->getRepository(User::class)->findOneBy(['email' => $email]);
         self::assertInstanceOf(User::class, $reloaded);
         self::assertSame([User::ROLE_ADMIN], $reloaded->getRoleNames());
+
+        $organization = new Organization('Users Org', 'users-org');
+        $entityManager->persist($organization);
+        $entityManager->flush();
+        $this->organizationId = $organization->getId();
+        $this->addMembership($this->organizationId, $email, MembershipRole::ADMIN);
 
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => $email,
