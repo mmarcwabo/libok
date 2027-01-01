@@ -35,7 +35,7 @@ final class TransactionMiddleware implements MiddlewareInterface
             $response = $next($request);
             if ($response->isSuccessful()) {
                 if ($connection->getTransactionNestingLevel() !== 1) {
-                    throw new \LogicException('The request left a transaction open. Nothing was saved.');
+                    throw new \LogicException('The request left a transaction open, or ended the one it runs in.');
                 }
                 $connection->commit();
                 $saved = true;

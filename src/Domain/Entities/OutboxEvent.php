@@ -153,7 +153,7 @@ class OutboxEvent
 
     public function markFailed(\Throwable $error): void
     {
-        $this->lastError = substr($error::class . ': ' . $error->getMessage(), 0, 2000);
+        $this->lastError = mb_scrub(substr($error::class . ': ' . $error->getMessage(), 0, 2000), 'UTF-8');
         if ($this->attempts >= $this->maxAttempts) {
             $this->status = self::STATUS_FAILED;
 

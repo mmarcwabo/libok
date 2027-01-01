@@ -267,6 +267,55 @@ final class ProcessIsolationTest extends KernelTestCase
         $container->get(OrganizationScope::class)->run(null, $em->beginTransaction(...));
     }
 
+    public function testARefusedRequestSavesOnlyTheAuditEntry(): void
+    {
+        $container = require dirname(__DIR__, 2) . '/config/services.php';
+        $em = $container->get(EntityManagerInterface::class);
+        $user = $em->getRepository(User::class)->findOneBy(['email' => 'a@example.test']);
+        self::assertInstanceOf(User::class, $user);
+        $context = $container->get(TenantContext::class);
+        $access = $container->get(CrossOrganizationAccess::class);
+        $container->get(TransactionMiddleware::class)->process(
+            new Request(),
+            function () use ($context, $access, $user): Response {
+                $context->resolveForJob($this->organizations['a']);
+                $access->accountIsUsedElsewhere($user->getId(), $this->organizations['a']);
+                $user->setName('Changed in memory only');
+
+                return new Response('', 403);
+            },
+        );
+
+        $admin = PostgreSqlFixtures::connection();
+        self::assertSame('a', $admin->fetchOne("SELECT name FROM users WHERE email = 'a@example.test'"));
+        self::assertSame(1, (int) $admin->fetchOne('SELECT COUNT(*) FROM audit_logs'));
+    }
+
+    public function testAnEventWhoseWorkLeavesATransactionOpenIsRetried(): void
+    {
+        $fixtures = $this->entityManager();
+        $fixtures->persist(new OutboxEvent('user.registered', ['email' => 'e@example.test', 'name' => 'x']));
+        $fixtures->flush();
+        $container = require dirname(__DIR__, 2) . '/config/services.php';
+        $context = $container->get(TenantContext::class);
+        $mailer = new InspectingMailer($container->get(EntityManagerInterface::class), $context);
+        $mailer->leaveOpen = true;
+        $publisher = new OutboxPublisher(
+            $container->get(EntityManagerInterface::class),
+            $mailer,
+            new NullLogger(),
+            $container->get(OrganizationScope::class),
+            $context,
+            $container->get(CrossOrganizationAccess::class),
+        );
+
+        self::assertTrue($publisher->publishOne());
+        $event = PostgreSqlFixtures::connection()->fetchAssociative('SELECT status, last_error FROM outbox_events');
+        self::assertIsArray($event);
+        self::assertSame('pending', $event['status']);
+        self::assertStringContainsString('left a transaction open', (string) $event['last_error']);
+    }
+
     public function testAnEventWithAnEmptyOrganizationDoesNotStopTheWorker(): void
     {
         $fixtures = $this->entityManager();

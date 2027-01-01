@@ -67,7 +67,7 @@ class AuditLogService
      */
     private function storable(array $payload): array
     {
-        $json = json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        $json = json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
 
         return (array) json_decode((string) $json, true);
     }

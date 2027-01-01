@@ -16,6 +16,7 @@ final class InspectingMailer implements MailerInterface
     /** @var array<string, array{string|null, list<string>}> */
     public array $seen = [];
     public ?string $failFor = null;
+    public bool $leaveOpen = false;
 
     public function __construct(
         private readonly EntityManagerInterface $em,
@@ -34,7 +35,9 @@ final class InspectingMailer implements MailerInterface
             // Leaves the transaction open and aborted, as careless code would.
             $connection->executeStatement('SELECT 1/0');
         }
-        $connection->commit();
+        if (!$this->leaveOpen) {
+            $connection->commit();
+        }
     }
 
     public function sendWelcome(string $to, string $name): void

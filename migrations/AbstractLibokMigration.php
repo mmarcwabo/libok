@@ -41,8 +41,13 @@ abstract class AbstractLibokMigration extends AbstractMigration
             <<<'SQL'
                 SELECT EXISTS (
                            SELECT FROM pg_roles r
-                           WHERE (r.rolsuper OR r.rolbypassrls) AND pg_has_role(a.oid, r.oid, 'MEMBER')
+                           WHERE (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole) AND pg_has_role(a.oid, r.oid, 'MEMBER')
                        ) AS bypasses,
+                       EXISTS (
+                           SELECT FROM pg_class c
+                           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+                             AND pg_has_role(a.oid, c.relowner, 'MEMBER')
+                       ) AS owns_tables,
                        pg_has_role(a.oid, current_user, 'MEMBER') AS is_owner
                 FROM pg_roles a WHERE a.rolname = ?
                 SQL,
@@ -56,14 +61,33 @@ abstract class AbstractLibokMigration extends AbstractMigration
         }
         $this->abortIf((bool) $row['bypasses'], "The application role {$role} (DB_USER) can bypass row-level security." . $help);
         $this->abortIf((bool) $row['is_owner'], "The application role {$role} (DB_USER) is, or acts as, the migration role." . $help);
+        $this->abortIf((bool) $row['owns_tables'], "The application role {$role} (DB_USER) owns tables." . $help);
     }
 
     /**
-     * Replaces earlier rights: TRUNCATE, for one, ignores row-level security.
+     * TRUNCATE ignores row-level security. An earlier GRANT ALL may have given it on any
+     * table, also on those of the product and of Doctrine.
+     */
+    protected function revokeTruncate(): void
+    {
+        $role = $this->applicationRole();
+        $this->addSql(<<<SQL
+            DO \$do\$ DECLARE name regclass; BEGIN
+                FOR name IN SELECT oid FROM pg_class
+                    WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND pg_has_role(relowner, 'USAGE')
+                LOOP
+                    EXECUTE 'REVOKE TRUNCATE ON ' || name || ' FROM PUBLIC, {$role} CASCADE';
+                END LOOP;
+            END \$do\$
+            SQL);
+    }
+
+    /**
+     * Replaces earlier rights, also those the role passed on to others.
      */
     protected function grantToApplication(string $table, string $privileges): void
     {
-        $this->addSql("REVOKE ALL ON {$table} FROM PUBLIC, " . $this->applicationRole());
+        $this->addSql("REVOKE ALL ON {$table} FROM PUBLIC, " . $this->applicationRole() . ' CASCADE');
         $this->addSql("GRANT {$privileges} ON {$table} TO " . $this->applicationRole());
     }
 

@@ -59,12 +59,13 @@ final class OrganizationScope
     }
 
     /**
-     * Work that leaves a transaction open has saved nothing: it must not count as done.
+     * What is in an open transaction is not saved, so the work must not count as done. It may
+     * run again: anything it committed or sent before stays.
      */
     public function assertNoOpenTransaction(): void
     {
         if ($this->em->getConnection()->isTransactionActive()) {
-            throw new \LogicException('The work left a transaction open. Nothing was saved.');
+            throw new \LogicException('The work left a transaction open. Its changes are not saved.');
         }
     }
 

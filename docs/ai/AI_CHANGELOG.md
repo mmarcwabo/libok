@@ -97,10 +97,10 @@ See ADR-003, "Consequences". New sample table `item_notes`, without an API route
 None.
 
 **Tests**
-106 tests pass on SQLite. 154 pass on PostgreSQL 15, 48 of them new and connected with the application role. Each protection was removed in turn to confirm that a test fails.
+107 tests pass on SQLite. 160 pass on PostgreSQL, 54 of them new and connected with the application role. The main protections were removed one at a time to confirm that a test fails.
 
 **Verifier**
-PASS WITH CONDITIONS. It read no row of another organization. It found seven problems, among them long request ids blocking writes, older table rights surviving the upgrade, and no audit entry for a refused check. All were fixed and tested, except the effect of deleting an account, which is documented. The verifier did not review the fixes.
+PASS WITH CONDITIONS. It read no row of another organization. It found seven problems, among them long request ids blocking writes, older table rights surviving the upgrade, and no audit entry for a refused check. All were fixed and tested, except the effect of deleting an account, which is documented. A second verifier reviewed those fixes: PASS WITH CONDITIONS, no leak. It found that an upgrade with an old `GRANT ALL` left readiness on 503, and fixes without a test. Both were corrected, as were its low findings, and not reviewed again.
 
 **Architecture**
 ADR-003

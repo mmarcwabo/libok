@@ -82,6 +82,7 @@ final class Version20270102120000 extends AbstractLibokMigration
         $this->addSql("CREATE FUNCTION app_keep_organization() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RAISE EXCEPTION 'A row cannot move to another organization.' USING ERRCODE = 'insufficient_privilege'; END \$f\$");
 
         $this->addSql('GRANT USAGE ON SCHEMA public TO ' . $this->applicationRole());
+        $this->revokeTruncate();
         $this->grantToApplication('users', 'SELECT, INSERT, UPDATE, DELETE');
         $this->grantToApplication('refresh_tokens', 'SELECT, INSERT, UPDATE, DELETE');
         $this->grantToApplication('organizations', 'SELECT, INSERT, UPDATE');
@@ -94,6 +95,8 @@ final class Version20270102120000 extends AbstractLibokMigration
         $this->addSql("CREATE POLICY account_usage ON organization_memberships FOR SELECT USING (app_cross_organization_case() = 'account_usage' AND user_id = app_cross_organization_subject())");
 
         $this->protectTenantTable('outbox_events');
+        // Such an event would fail every time it is claimed, and block the ones after it.
+        $this->addSql("ALTER TABLE outbox_events ADD CONSTRAINT chk_outbox_events_readable CHECK (organization_id <> '' AND json_typeof(payload) IN ('array', 'object')) NOT VALID");
         $this->addSql("CREATE POLICY outbox_dispatch_read ON outbox_events FOR SELECT USING (app_cross_organization_case() = 'outbox_dispatch' AND status IN ('pending', 'processing'))");
         $this->addSql("CREATE POLICY outbox_dispatch_claim ON outbox_events FOR UPDATE USING (app_cross_organization_case() = 'outbox_dispatch' AND status = 'pending') WITH CHECK (app_cross_organization_case() = 'outbox_dispatch' AND status = 'processing')");
         $this->addSql("CREATE POLICY account_event ON outbox_events USING (organization_id IS NULL AND app_cross_organization_case() = 'account_event') WITH CHECK (organization_id IS NULL AND app_cross_organization_case() = 'account_event')");
@@ -133,6 +136,7 @@ final class Version20270102120000 extends AbstractLibokMigration
             foreach (['app_organization_id', 'app_user_id', 'app_cross_organization_case', 'app_cross_organization_subject', 'app_keep_organization'] as $function) {
                 $this->addSql("DROP FUNCTION {$function}()");
             }
+            $this->addSql('ALTER TABLE outbox_events DROP CONSTRAINT chk_outbox_events_readable');
             // The previous release updates no audit entry either, but its role could.
             $this->grantToApplication('audit_logs', 'SELECT, INSERT, UPDATE, DELETE');
         }

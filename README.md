@@ -73,7 +73,7 @@ psql -d libok -c '\password libok_owner'
 psql -d libok -c '\password libok_app'
 ```
 
-The migration stops if the application role is missing, is a superuser, or could bypass the policies. It also replaces older rights of that role on the tables. `/api/v1/health/ready` answers 503 if the role is unsafe.
+The migration stops if the application role is missing, owns tables, or could bypass the policies (superuser, `BYPASSRLS`, `CREATEROLE`, or member of such a role). It also replaces the rights that role had on the kernel's tables, and removes `TRUNCATE` on all tables. `/api/v1/health/ready` answers 503 if the role is unsafe; with `APP_DEBUG=true` it says why.
 
 ### Upgrading a database that holds data
 

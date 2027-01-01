@@ -36,9 +36,9 @@ final class HealthController extends BaseController
         try {
             $unsafe = $checks['database'] ? $this->unsafeDatabaseRole() : null;
             if ($unsafe !== null) {
-                $checks['database_role'] = !$unsafe;
-                if ($unsafe) {
-                    $errors['database_role'] = 'DB_USER owns or can truncate tables, or can bypass row-level security.';
+                $checks['database_role'] = $unsafe === '';
+                if ($unsafe !== '') {
+                    $errors['database_role'] = $unsafe;
                 }
             }
         } catch (\Throwable $e) {
@@ -83,24 +83,26 @@ final class HealthController extends BaseController
 
     /**
      * Row-level security protects nothing when the application connects with a role that
-     * owns the tables or may bypass it, as TRUNCATE does. Null on engines without it.
+     * owns the tables or may bypass it, as TRUNCATE does. Returns the reason, an empty
+     * string if the role is safe, or null on engines without row-level security.
      */
-    private function unsafeDatabaseRole(): ?bool
+    private function unsafeDatabaseRole(): ?string
     {
         $connection = $this->entityManager->getConnection();
         if (!PlatformSql::isPostgreSQL($connection->getDatabasePlatform())) {
             return null;
         }
 
-        return (bool) $connection->fetchOne(<<<'SQL'
-            SELECT EXISTS (
+        return (string) $connection->fetchOne(<<<'SQL'
+            SELECT CASE WHEN EXISTS (
                 SELECT FROM pg_roles r
-                WHERE (r.rolsuper OR r.rolbypassrls) AND pg_has_role(current_user, r.oid, 'MEMBER')
-            ) OR EXISTS (
-                SELECT FROM pg_class c
+                WHERE (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole) AND pg_has_role(current_user, r.oid, 'MEMBER')
+            ) THEN 'DB_USER can bypass row-level security, or create roles that can.' ELSE (
+                SELECT 'DB_USER owns or can truncate: ' || string_agg(c.relname, ', ' ORDER BY c.relname)
+                FROM pg_class c
                 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
                   AND (pg_has_role(current_user, c.relowner, 'MEMBER') OR has_table_privilege(c.oid, 'TRUNCATE'))
-            )
+            ) END
             SQL);
     }
 }

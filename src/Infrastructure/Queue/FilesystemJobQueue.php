@@ -145,7 +145,7 @@ final class FilesystemJobQueue implements JobQueueInterface
         if ($record === null) {
             return;
         }
-        $record['last_error'] = substr($error::class . ': ' . $error->getMessage(), 0, 2000);
+        $record['last_error'] = mb_scrub(substr($error::class . ': ' . $error->getMessage(), 0, 2000), 'UTF-8');
         $dead = $attempts >= $maxAttempts;
         if ($dead) {
             $this->write($this->path('dead') . DIRECTORY_SEPARATOR . $id . '.json', $record);
