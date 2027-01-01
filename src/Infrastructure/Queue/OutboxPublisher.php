@@ -6,6 +6,8 @@ namespace Libok\Infrastructure\Queue;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Libok\Application\Contracts\MailerInterface;
+use Libok\Application\UseCases\Invitation\InvitationMailing;
+use Libok\Application\UseCases\Invitation\SendInvitationUseCase;
 use Libok\Domain\Entities\OutboxEvent;
 use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
 use Libok\Infrastructure\Tenancy\CrossOrganizationCase;
@@ -22,6 +24,7 @@ final class OutboxPublisher
         private readonly OrganizationScope $scope,
         private readonly TenantContext $context,
         private readonly CrossOrganizationAccess $crossOrganization,
+        private readonly ?SendInvitationUseCase $invitations = null,
     ) {
     }
 
@@ -101,6 +104,17 @@ final class OutboxPublisher
                 throw new \InvalidArgumentException('Invalid user.registered outbox payload.');
             }
             $this->mailer->sendWelcomeNow($email, $name);
+
+            return;
+        }
+
+        if ($event->getType() === InvitationMailing::EVENT && $this->invitations !== null) {
+            $invitationId = $payload['invitation_id'] ?? null;
+            $mailingId = $payload['mailing_id'] ?? null;
+            if (!is_string($invitationId) || !is_string($mailingId)) {
+                throw new \InvalidArgumentException('Invalid invitation outbox payload.');
+            }
+            $this->invitations->execute($invitationId, $mailingId);
 
             return;
         }

@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Libok\Application\Authorization\UserAdministrator;
 use Libok\Domain\Enums\MembershipRole;
 use Libok\Domain\Enums\MembershipStatus;
+use Libok\Domain\Repositories\OrganizationInvitationRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
 
 /**
@@ -17,6 +18,7 @@ final class RemoveMemberUseCase
 {
     public function __construct(
         private readonly OrganizationMembershipRepositoryInterface $memberships,
+        private readonly OrganizationInvitationRepositoryInterface $invitations,
         private readonly EntityManagerInterface $entityManager,
     ) {
     }
@@ -25,7 +27,13 @@ final class RemoveMemberUseCase
     {
         $this->entityManager->beginTransaction();
         try {
-            $membership = $this->memberships->findInOrganizationForUpdate($actor->requireOrganization()->getId(), $userId);
+            $organizationId = $actor->requireOrganization()->getId();
+            $email = $this->memberships->findInOrganization($organizationId, $userId)?->getUser()->getEmail();
+            if ($email !== null) {
+                // An invitation they never used must not bring them back.
+                $this->invitations->deleteByEmail($email);
+            }
+            $membership = $this->memberships->findInOrganizationForUpdate($organizationId, $userId);
             if ($membership !== null) {
                 $actor->assertCanManage($membership);
                 $membership->setStatus(MembershipStatus::REMOVED);

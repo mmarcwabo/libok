@@ -19,7 +19,7 @@ class CorsMiddleware implements MiddlewareInterface
 
         $headers = [
             'Access-Control-Allow-Methods' => 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers' => 'Content-Type, Authorization, X-Requested-With, X-Request-ID, X-Correlation-ID, Idempotency-Key',
+            'Access-Control-Allow-Headers' => 'Content-Type, Authorization, X-Requested-With, X-Request-ID, X-Correlation-ID, Idempotency-Key, X-Organization',
             'Access-Control-Expose-Headers' => 'X-Request-ID, X-Correlation-ID, X-RateLimit-Limit, X-RateLimit-Remaining',
             'Access-Control-Allow-Credentials' => 'true',
             'Access-Control-Max-Age' => '86400',

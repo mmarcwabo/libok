@@ -170,3 +170,38 @@ No invitation flow yet (LB-12). A request already running when its author loses 
 
 **Follow-up**
 LB-12 invitations, then step 5 of the oerp gap list.
+
+### 2027-01-01 - Invitations (LB-12)
+
+**Task**
+Let a person join an organization, or return to one, by email.
+
+**Components affected**
+New invitation API, entity and worker step; outbox claim; audit action names; CORS headers; simultaneous sign-up.
+
+**Behavior changed**
+See `docs/KERNEL.md`, "Invitations". New permission `users.invite`, from manager up. Browsers on another origin may send `X-Organization`. Two simultaneous sign-ups with one email answer 409 instead of 500.
+
+**Database**
+`Version20270104120000`: table `organization_invitations`.
+
+**Dependencies**
+None
+
+**Tests**
+SQLite and PostgreSQL: wrong account, used, expired, cancelled and resent links, loss of the sender's rights, other organizations, simultaneous acceptance, and two workers.
+
+**Security review**
+Separate verifier, see below
+
+**Verifier**
+PASS WITH CONDITIONS. Nobody could join without the link, open another person's account or see another organization. Fixed afterwards: an older link that undid a removal, a deadlock when the sender's account was deleted during an acceptance (any deadlock now answers 503), `MAIL_*` variables of the process that were ignored without a `.env` file, and a sample sender address that was always refused. The fixes were tested, not reviewed again.
+
+**Architecture**
+ADR-005
+
+**Known limitations**
+Email is not confirmed at registration and there is no password change or reset (proposed for step 5), so an administrator who created an account may know its password: see ADR-005. MySQL and a real mail server are not tested.
+
+**Follow-up**
+Step 5 of the oerp gap list.

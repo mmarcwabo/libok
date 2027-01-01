@@ -98,6 +98,64 @@ components:
           type: array
           items:
             type: string
+    Invitation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        organization_role:
+          $ref: "#/components/schemas/OrganizationRole"
+        organization_role_id:
+          type: string
+          format: uuid
+          nullable: true
+        invited_by:
+          type: string
+          format: uuid
+          description: Answers for the invitation
+        expired:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        sent_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null until the email has left
+        expires_at:
+          type: string
+          format: date-time
+    InvitationCreate:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/OrganizationRole"
+        role_id:
+          type: string
+          format: uuid
+          description: A custom role, instead of role. Without either, member
+    InvitationAccept:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+        name:
+          type: string
+          description: Only without an account
+        password:
+          type: string
+          minLength: 8
+          description: Only without an account
     RoleCreate:
       type: object
       required: [name]
@@ -398,6 +456,183 @@ paths:
           description: Unknown id, or user of another organization
         "409":
           description: You cannot remove yourself
+  /invitations:
+    get:
+      summary: Open invitations of the current organization, newest first
+      description: A platform administrator must send X-Organization, here and below.
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: Invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Invitation"
+        "400":
+          description: Platform administrator without X-Organization
+        "403":
+          description: No users.invite permission
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
+    post:
+      summary: Invite someone by email
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationCreate"
+      responses:
+        "201":
+          description: Created. The email leaves when the worker runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Invitation"
+        "400":
+          description: Invalid email or role
+        "403":
+          description: No users.invite permission, or a role the caller cannot give
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
+        "409":
+          description: Already a member, or already invited
+        "429":
+          description: Too many invitations today
+  /invitations/{id}/resend:
+    post:
+      summary: Send a new link and cancel the previous one
+      description: The caller then answers for the invitation.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The email leaves when the worker runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Invitation"
+        "400":
+          description: Platform administrator without X-Organization
+        "403":
+          description: No users.invite permission, or a role the caller cannot give
+        "404":
+          description: Unknown id, invitation of another organization, or unknown X-Organization
+        "429":
+          description: Too many invitations today
+  /invitations/{id}:
+    delete:
+      summary: Cancel an invitation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Cancelled
+        "400":
+          description: Platform administrator without X-Organization
+        "403":
+          description: No users.invite permission, or a role not below the caller's level
+        "404":
+          description: Unknown id, invitation of another organization, or unknown X-Organization
+  /invitations/lookup:
+    post:
+      summary: Show an invitation to the person who received it
+      description: Public. A POST, so that the token is in no address and no log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        "200":
+          description: Organization name, email, expiry, and whether this email has an account
+        "404":
+          description: Unknown, used, cancelled or expired link, or its sender may no longer give the role
+        "429":
+          description: Too many requests
+  /invitations/accept:
+    post:
+      summary: Accept an invitation
+      description: Public for a person without an account. Otherwise they must be signed in with the invited email. Signs nobody in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationAccept"
+      responses:
+        "200":
+          description: Joined. Says whether an account was created
+        "400":
+          description: Invalid name or password
+        "401":
+          description: Expired access cookie
+        "403":
+          description: Sign in with the invited email first (invitation.sign_in_required), or suspended in this organization
+        "404":
+          description: Same as lookup
+        "409":
+          description: Already a member, or the email was registered at the same moment
+        "429":
+          description: Too many requests
   /permissions:
     get:
       summary: Every permission a role can have

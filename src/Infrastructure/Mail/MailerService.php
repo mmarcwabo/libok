@@ -164,17 +164,17 @@ HTML;
         return htmlspecialchars($s, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
-    private function appName(): string
+    public function appName(): string
     {
         return (string) ($_ENV['APP_NAME'] ?? $_ENV['MAIL_FROM_NAME'] ?? 'Libok');
     }
 
-    private function appUrl(): string
+    public function appUrl(): string
     {
         return rtrim((string) ($_ENV['FRONTEND_URL'] ?? $_ENV['APP_URL'] ?? ''), '/');
     }
 
-    private function button(string $label, string $url, string $color = '#4f46e5'): string
+    public function button(string $label, string $url, string $color = '#4f46e5'): string
     {
         $eUrl = $this->e($url);
         $eLabel = $this->e($label);

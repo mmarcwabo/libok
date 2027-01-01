@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libok\Infrastructure\Persistence\Repositories;
 
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Libok\Domain\Entities\User;
@@ -67,8 +68,13 @@ class DoctrineUserRepository implements UserRepositoryInterface
 
     public function save(User $user): void
     {
-        $this->entityManager->persist($user);
-        $this->entityManager->flush();
+        try {
+            $this->entityManager->persist($user);
+            $this->entityManager->flush();
+        } catch (UniqueConstraintViolationException $error) {
+            // Two people took the same email at the same moment.
+            throw new \InvalidArgumentException('User with this email already exists.', 0, $error);
+        }
     }
 
     public function delete(User $user): void

@@ -63,7 +63,28 @@ Permissions are listed in `config/permissions.php`, each with the lowest built-i
 
 A platform administrator who sends `X-Organization` manages the users and roles of that organization, member or not. Routes with the `tenant` middleware, such as items and uploads, still need a membership, although `/me/permissions` lists every permission for them. Without the header they work on all accounts, and `DELETE` then deletes the account. The HTML user screens work on all accounts, so only platform administrators can open them.
 
-A person removed from an organization cannot be added back through this API: their email still exists (409). That needs an invitation flow.
+## Invitations
+
+An invitation lets someone join an organization, or return to one. `POST /users` still creates an account directly, but refuses an email that already exists.
+
+1. `POST /invitations` with an email, and a role if the caller has `roles.assign`. Needs `users.invite`. The answer never tells whether the email has an account elsewhere.
+2. The worker (`bin/libok`) makes a secret, stores only its hash, and sends the link: `FRONTEND_URL/invitations/accept#token=...`. It is valid for 7 days and works once.
+3. The page at that address sends the token to `POST /invitations/lookup`, which tells whether an account exists, then to `POST /invitations/accept`:
+
+| Who | What they need |
+|---|---|
+| No account yet | A name and a password. They sign in afterwards |
+| Has an account | To be signed in with the invited email, otherwise 403 `invitation.sign_in_required` |
+| Left the organization | The same. They get the invited role, not the one they had |
+| Suspended in the organization | Refused |
+
+- Whoever invited answers for it. If they leave, are suspended, or may no longer give that role, the link stops working. Someone else can send it again and then answers for it.
+- Creating the account with `POST /users`, or removing the person, closes an open invitation for that email.
+- Sending again cancels the previous link. At most 5 emails a day per address and 200 per organization.
+- Cancelled, expired, used and unknown links get the same answer: 404 `invitation.unusable`.
+- An administrator who created an account with `POST /users` may still know its password, and there is no way to change it yet. If that person then joins your organization, so can the administrator. Prefer invitations to `POST /users`.
+- A custom role cannot be deleted while an invitation uses it.
+- To change the text, language or address of the email, bind another `InvitationMailerInterface` in `config/services.php`.
 
 ## Tenant-safe lookups
 
@@ -117,6 +138,7 @@ Only through `CrossOrganizationAccess`, one method per case. Each use is written
 | Case | Opens |
 |---|---|
 | `outbox_dispatch` | Pending events, to take the next one |
+| `invitation` | The one invitation whose secret the caller knows |
 | `account_usage` | The memberships of one person: is this account used elsewhere? |
 | `account_event` | Rows of no organization only, such as the audit entry of a sign-in. Not a view of other organizations, so it is not audited itself |
 

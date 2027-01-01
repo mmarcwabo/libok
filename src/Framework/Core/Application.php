@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libok\Framework\Core;
 
+use Doctrine\DBAL\Exception\RetryableException;
 use Libok\Infrastructure\Observability\RequestContext;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -58,6 +59,8 @@ class Application
             $e instanceof \InvalidArgumentException => 400,
             $e instanceof \Symfony\Component\HttpFoundation\File\Exception\FileException => 422,
             $e instanceof \RuntimeException && str_contains(strtolower($e->getMessage()), 'not found') => 404,
+            // A deadlock: nothing was saved, and the same request can succeed.
+            $e instanceof RetryableException => 503,
             default => 500,
         };
 
@@ -65,6 +68,7 @@ class Application
             400 => 'validation',
             404 => 'http.not_found',
             422 => 'unprocessable',
+            503 => 'unavailable',
             default => 'internal_error',
         };
 

@@ -48,9 +48,10 @@ class AuditMiddleware implements MiddlewareInterface
 
         $this->auditLogService->log(
             userId: is_string($userId) ? $userId : null,
-            action: $this->buildActionName($method, $uri),
+            // A controller can name what the address and the method do not say.
+            action: (string) $request->attributes->get('audit_action', $this->buildActionName($method, $uri)),
             objectType: $this->extractObjectType($uri),
-            objectId: $this->extractObjectId($uri),
+            objectId: $request->attributes->get('audit_object_id') ?? $this->extractObjectId($uri),
             payload: $this->buildPayloadSummary($request, $requestId),
             ipAddress: $request->getClientIp() ?? 'unknown',
             userAgent: (string) $request->headers->get('User-Agent', ''),

@@ -35,5 +35,6 @@ final class CorsMiddlewareTest extends KernelTestCase
 
         self::assertSame(204, $response->getStatusCode());
         self::assertSame('http://localhost:3000', $response->headers->get('Access-Control-Allow-Origin'));
+        self::assertStringContainsString('X-Organization', (string) $response->headers->get('Access-Control-Allow-Headers'));
     }
 }

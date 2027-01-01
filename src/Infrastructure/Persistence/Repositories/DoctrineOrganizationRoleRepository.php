@@ -8,6 +8,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Libok\Domain\Entities\OrganizationInvitation;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\OrganizationRole;
 use Libok\Domain\Repositories\OrganizationRoleRepositoryInterface;
@@ -58,15 +59,25 @@ final class DoctrineOrganizationRoleRepository implements OrganizationRoleReposi
 
     public function isUsed(OrganizationRole $role): bool
     {
-        return (int) $this->entityManager->createQueryBuilder()
-            ->select('COUNT(m.id)')
-            ->from(OrganizationMembership::class, 'm')
-            ->where('IDENTITY(m.organization) = :organization')
-            ->andWhere('m.roleId = :role')
-            ->setParameter('organization', $role->getOrganizationId())
-            ->setParameter('role', $role->getId())
-            ->getQuery()
-            ->getSingleScalarResult() > 0;
+        foreach ([
+            OrganizationMembership::class => 'IDENTITY(x.organization)',
+            OrganizationInvitation::class => 'x.organizationId',
+        ] as $holder => $organization) {
+            $count = (int) $this->entityManager->createQueryBuilder()
+                ->select('COUNT(x.id)')
+                ->from($holder, 'x')
+                ->where($organization . ' = :organization')
+                ->andWhere('x.roleId = :role')
+                ->setParameter('organization', $role->getOrganizationId())
+                ->setParameter('role', $role->getId())
+                ->getQuery()
+                ->getSingleScalarResult();
+            if ($count > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function save(OrganizationRole $role): void
