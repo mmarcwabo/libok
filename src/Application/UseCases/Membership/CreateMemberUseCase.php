@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Libok\Application\UseCases\Membership;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Application\Authorization\RoleSelector;
 use Libok\Application\Authorization\UserAdministrator;
 use Libok\Application\UseCases\CreateUserUseCase;
 use Libok\Domain\Entities\OrganizationMembership;
@@ -20,11 +21,13 @@ final class CreateMemberUseCase
     public function __construct(
         private readonly CreateUserUseCase $createUser,
         private readonly OrganizationMembershipRepositoryInterface $memberships,
+        private readonly RoleSelector $roles,
         private readonly EntityManagerInterface $entityManager,
     ) {
     }
 
     /**
+     * @param string|MembershipRole|null $role the id of a custom role, a built-in role, or null for member
      * @param list<string> $platformRoles
      */
     public function execute(
@@ -32,18 +35,21 @@ final class CreateMemberUseCase
         string $name,
         string $email,
         string $password,
-        MembershipRole $role = MembershipRole::MEMBER,
+        string|MembershipRole|null $role = null,
         array $platformRoles = [User::ROLE_MEMBER],
     ): OrganizationMembership {
         $actor->assertCanGrantPlatformRoles($platformRoles);
-        $actor->assertCanGrant($role);
+        if ($role !== null) {
+            $actor->assertCanChooseRoles();
+        }
 
         // Not wrapInTransaction(): it closes the entity manager on a plain validation
         // error, which would break the next request of a long-running process.
         $this->entityManager->beginTransaction();
         try {
+            $selected = $this->roles->select($actor, $role ?? MembershipRole::MEMBER);
             $user = $this->createUser->execute($name, $email, $password, $platformRoles);
-            $membership = new OrganizationMembership($actor->requireOrganization(), $user, $role);
+            $membership = new OrganizationMembership($actor->requireOrganization(), $user, $selected);
             $membership->setDefault(true);
             $this->memberships->save($membership);
             $this->entityManager->commit();

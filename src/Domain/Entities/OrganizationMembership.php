@@ -7,12 +7,15 @@ namespace Libok\Domain\Entities;
 use Doctrine\ORM\Mapping as ORM;
 use Libok\Domain\Enums\MembershipRole;
 use Libok\Domain\Enums\MembershipStatus;
+use Libok\Domain\TenantReference;
 use Ramsey\Uuid\Uuid;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'organization_memberships')]
 #[ORM\UniqueConstraint(name: 'uniq_organization_membership', columns: ['organization_id', 'user_id'])]
 #[ORM\Index(name: 'idx_membership_user_active', columns: ['user_id', 'status', 'is_default'])]
+#[ORM\Index(name: 'idx_membership_role', columns: ['organization_id', 'role_id'])]
+#[TenantReference(column: 'role_id', target: OrganizationRole::class, onDelete: 'RESTRICT')]
 class OrganizationMembership
 {
     #[ORM\Id]
@@ -33,6 +36,10 @@ class OrganizationMembership
     #[ORM\Column(type: 'string', length: 20, enumType: MembershipRole::class)]
     private MembershipRole $role = MembershipRole::MEMBER;
 
+    /** Set for a custom role. $role is then its level, and gives no permission. */
+    #[ORM\Column(name: 'role_id', type: 'string', length: 36, nullable: true)]
+    private ?string $roleId = null;
+
     #[ORM\Column(name: 'is_default', type: 'boolean')]
     private bool $default = false;
 
@@ -42,7 +49,7 @@ class OrganizationMembership
     #[ORM\Column(name: 'updated_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $updatedAt;
 
-    public function __construct(Organization $organization, User $user, MembershipRole $role = MembershipRole::MEMBER)
+    public function __construct(Organization $organization, User $user, MembershipRole|OrganizationRole $role = MembershipRole::MEMBER)
     {
         $this->id = Uuid::uuid4()->toString();
         $now = new \DateTimeImmutable();
@@ -50,7 +57,7 @@ class OrganizationMembership
         $this->updatedAt = $now;
         $this->organization = $organization;
         $this->user = $user;
-        $this->role = $role;
+        $this->setRole($role);
         $this->status = MembershipStatus::ACTIVE;
     }
 
@@ -97,14 +104,23 @@ class OrganizationMembership
         $this->touch();
     }
 
+    /**
+     * The rank: a built-in role, or the level of the custom one.
+     */
     public function getRole(): MembershipRole
     {
         return $this->role;
     }
 
-    public function setRole(MembershipRole $role): void
+    public function getRoleId(): ?string
     {
-        $this->role = $role;
+        return $this->roleId;
+    }
+
+    public function setRole(MembershipRole|OrganizationRole $role): void
+    {
+        $this->role = $role instanceof OrganizationRole ? $role->getLevel() : $role;
+        $this->roleId = $role instanceof OrganizationRole ? $role->getId() : null;
         $this->touch();
     }
 

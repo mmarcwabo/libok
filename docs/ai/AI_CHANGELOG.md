@@ -135,3 +135,38 @@ None.
 
 **Known limitations**
 Cost: about 0.6 ms per request for 9 entities on a Windows development machine, growing with their number.
+
+### 2027-01-01 - Permissions and roles per organization (LB-04)
+
+**Task**
+Every route asks for a named permission. Each organization can define its own roles.
+
+**Components affected**
+Router and middleware registry, tenant and user administration middleware, users API, new roles and account APIs, membership entity, routes, OpenAPI.
+
+**Behavior changed**
+See `docs/KERNEL.md`, "Roles and permissions". Uploads now need an organization and `files.upload`. Other routes keep the access they had.
+
+**Database**
+`Version20270103120000`: table `organization_roles`, optional column `organization_memberships.role_id`.
+
+**Dependencies**
+None
+
+**Tests**
+SQLite and PostgreSQL: access per role, self-promotion, other organizations, simultaneous changes, and a check that every route names a permission.
+
+**Security review**
+Separate verifier, see below
+
+**Verifier**
+PASS WITH CONDITIONS. No way for a caller to gain access and no leak between organizations was found. Fixed afterwards: rollback that gave some people more access, hidden characters in role names, server errors on invalid UTF-8, a role table that accepted a malformed permission list, a route test that missed a wrong permission, and gaps in the API description.
+
+**Architecture**
+ADR-004
+
+**Known limitations**
+No invitation flow yet (LB-12). A request already running when its author loses a permission still completes. Simultaneous changes are tested on PostgreSQL only; MySQL is not tested.
+
+**Follow-up**
+LB-12 invitations, then step 5 of the oerp gap list.

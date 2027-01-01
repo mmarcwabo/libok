@@ -89,6 +89,8 @@ Rows without an organization:
 - **Audit entries and outbox events**: kept. No organization can read them. The worker still publishes the events.
 - **Idempotency keys** saved with an organization name instead of its id: deleted. They expire after a day anyway.
 
+Uploads need an organization and the `files.upload` permission. An account that belongs to no organization can no longer upload.
+
 MySQL and SQLite have no row-level security: there, only the PHP filter separates organizations.
 
 ## Quality

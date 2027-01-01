@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Libok\Framework\Middleware;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Libok\Application\Authorization\AccessResolver;
 use Libok\Domain\Entities\Organization;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
@@ -21,6 +22,7 @@ final class TenantResolutionMiddleware implements MiddlewareInterface
         private readonly EntityManagerInterface $em,
         private readonly TenantContext $context,
         private readonly OrganizationScope $scope,
+        private readonly AccessResolver $access,
     ) {
     }
 
@@ -65,11 +67,17 @@ final class TenantResolutionMiddleware implements MiddlewareInterface
         $request->attributes->set('tenant_id', $organization->getId());
         $request->attributes->set('tenant', $organization);
         $request->attributes->set('tenant_membership', $membership);
+        $request->attributes->set('access', $membership !== null
+            ? $this->access->forMembership($membership)
+            : $this->access->forPlatformAdministrator());
     }
 
     private function resolveMembership(Request $request, User $user): ?OrganizationMembership
     {
         $hint = trim((string) $request->headers->get('X-Organization', ''));
+        if (!mb_check_encoding($hint, 'UTF-8')) {
+            return null;
+        }
         $qb = $this->em->createQueryBuilder()
             ->select('m', 'o')
             ->from(OrganizationMembership::class, 'm')

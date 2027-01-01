@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Framework;
 
 use Libok\Domain\Entities\AuditLog;
+use Libok\Domain\Entities\Organization;
+use Libok\Domain\Enums\MembershipRole;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 final class UploadApiTest extends KernelTestCase
@@ -80,14 +82,30 @@ final class UploadApiTest extends KernelTestCase
         self::assertContains('api.uploads.create', $actions);
     }
 
+    public function testAnAccountWithoutAnOrganizationCannotUpload(): void
+    {
+        $response = $this->kernelRequest('POST', '/api/v1/uploads', [], $this->loginMember(false), [], [
+            'file' => $this->uploadedFile('hello kernel', 'note.txt'),
+        ]);
+
+        self::assertSame(403, $response->getStatusCode());
+    }
+
     /** @return array<string, string> */
-    private function loginMember(): array
+    private function loginMember(bool $inOrganization = true): array
     {
         $this->jsonRequest('POST', '/api/v1/auth/register', [], [], [
             'name' => 'Uploader',
             'email' => 'upload@example.test',
             'password' => 'password123',
         ]);
+        if ($inOrganization) {
+            $entityManager = $this->entityManager();
+            $organization = new Organization('Uploads', 'uploads');
+            $entityManager->persist($organization);
+            $entityManager->flush();
+            $this->addMembership($organization->getId(), 'upload@example.test', MembershipRole::MEMBER);
+        }
         $login = $this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
             'email' => 'upload@example.test',
             'password' => 'password123',

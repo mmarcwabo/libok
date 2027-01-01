@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use Libok\Framework\Controllers\Api\AccountController;
 use Libok\Framework\Controllers\Api\AuthController;
 use Libok\Framework\Controllers\Api\ItemController;
+use Libok\Framework\Controllers\Api\RoleController;
 use Libok\Framework\Controllers\Api\UploadController;
 use Libok\Framework\Controllers\Api\UserController;
 use Libok\Framework\Controllers\HealthController;
@@ -24,21 +26,32 @@ return static function (Router $router): void {
         $r->get('/me', [AuthController::class, 'me'], ['auth']);
         $r->get('/secure/ping', [AuthController::class, 'ping'], ['auth']);
 
-        $r->post('/uploads', [UploadController::class, 'store'], ['auth']);
+        $r->get('/me/organizations', [AccountController::class, 'organizations'], ['auth']);
 
+        // Every route below declares its permission. RoutePermissionTest lists the exceptions.
         $userAdministration = ['auth', 'user_administration'];
-        $r->get('/users', [UserController::class, 'index'], $userAdministration);
-        $r->post('/users', [UserController::class, 'store'], $userAdministration);
-        $r->get('/users/{id}', [UserController::class, 'show'], $userAdministration);
-        $r->patch('/users/{id}', [UserController::class, 'update'], $userAdministration);
-        $r->delete('/users/{id}', [UserController::class, 'destroy'], $userAdministration);
+        $r->get('/me/permissions', [AccountController::class, 'permissions'], $userAdministration);
+        $r->get('/users', [UserController::class, 'index'], [...$userAdministration, 'permission:users.read']);
+        $r->post('/users', [UserController::class, 'store'], [...$userAdministration, 'permission:users.create']);
+        $r->get('/users/{id}', [UserController::class, 'show'], [...$userAdministration, 'permission:users.read']);
+        $r->patch('/users/{id}', [UserController::class, 'update'], [...$userAdministration, 'permission:users.update']);
+        $r->delete('/users/{id}', [UserController::class, 'destroy'], [...$userAdministration, 'permission:users.remove']);
+
+        $r->get('/permissions', [RoleController::class, 'permissions'], [...$userAdministration, 'permission:roles.read']);
+        $r->get('/roles', [RoleController::class, 'index'], [...$userAdministration, 'permission:roles.read']);
+        $r->post('/roles', [RoleController::class, 'store'], [...$userAdministration, 'permission:roles.manage']);
+        $r->get('/roles/{id}', [RoleController::class, 'show'], [...$userAdministration, 'permission:roles.read']);
+        $r->patch('/roles/{id}', [RoleController::class, 'update'], [...$userAdministration, 'permission:roles.manage']);
+        $r->delete('/roles/{id}', [RoleController::class, 'destroy'], [...$userAdministration, 'permission:roles.manage']);
 
         $tenant = ['auth', 'tenant'];
-        $r->get('/items', [ItemController::class, 'index'], $tenant);
-        $r->post('/items', [ItemController::class, 'store'], [...$tenant, 'idempotency']);
-        $r->get('/items/{id}', [ItemController::class, 'show'], $tenant);
-        $r->patch('/items/{id}', [ItemController::class, 'update'], $tenant);
-        $r->delete('/items/{id}', [ItemController::class, 'destroy'], $tenant);
+        $r->post('/uploads', [UploadController::class, 'store'], [...$tenant, 'permission:files.upload']);
+
+        $r->get('/items', [ItemController::class, 'index'], [...$tenant, 'permission:items.read']);
+        $r->post('/items', [ItemController::class, 'store'], [...$tenant, 'permission:items.create', 'idempotency']);
+        $r->get('/items/{id}', [ItemController::class, 'show'], [...$tenant, 'permission:items.read']);
+        $r->patch('/items/{id}', [ItemController::class, 'update'], [...$tenant, 'permission:items.update']);
+        $r->delete('/items/{id}', [ItemController::class, 'destroy'], [...$tenant, 'permission:items.delete']);
     };
 
     // 'audit' stays inside 'transaction', so a change and its audit entry are saved together.

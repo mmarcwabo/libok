@@ -16,7 +16,10 @@ final class UserResource
      */
     public static function fromMembership(OrganizationMembership $membership): array
     {
-        return self::toArray($membership->getUser()) + ['organization_role' => $membership->getRole()->value];
+        return self::toArray($membership->getUser()) + [
+            'organization_role' => $membership->getRole()->value,
+            'organization_role_id' => $membership->getRoleId(),
+        ];
     }
 
     /**

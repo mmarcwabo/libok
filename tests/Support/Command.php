@@ -15,6 +15,18 @@ final class Command
      */
     public static function php(array $arguments, array $environment = []): string
     {
+        return self::start($arguments, $environment)();
+    }
+
+    /**
+     * Returns at once. Call the result to wait for the end and get the output.
+     *
+     * @param list<string> $arguments
+     * @param array<string, string> $environment
+     * @return \Closure(): string
+     */
+    public static function start(array $arguments, array $environment = []): \Closure
+    {
         $environment += array_filter($_ENV, 'is_string') + getenv();
         $process = proc_open(
             [PHP_BINARY, ...$arguments],
@@ -26,13 +38,16 @@ final class Command
         if (!is_resource($process)) {
             throw new \RuntimeException('Cannot start PHP.');
         }
-        $output = (string) stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
-        if (proc_close($process) !== 0) {
-            throw new \RuntimeException($arguments[0] . ' failed: ' . $output);
-        }
 
-        return $output;
+        return static function () use ($process, $pipes, $arguments): string {
+            $output = (string) stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            if (proc_close($process) !== 0) {
+                throw new \RuntimeException($arguments[0] . ' failed: ' . $output);
+            }
+
+            return $output;
+        };
     }
 
     /** @param array<string, string> $environment */

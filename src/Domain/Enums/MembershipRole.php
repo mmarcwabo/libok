@@ -28,9 +28,4 @@ enum MembershipRole: string
     {
         return $this->rank() > $other->rank();
     }
-
-    public function canManageUsers(): bool
-    {
-        return $this->outranks(self::MEMBER);
-    }
 }

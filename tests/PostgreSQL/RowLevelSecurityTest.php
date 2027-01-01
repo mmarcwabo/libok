@@ -13,6 +13,7 @@ use Libok\Domain\Entities\Item;
 use Libok\Domain\Entities\ItemNote;
 use Libok\Domain\Entities\Organization;
 use Libok\Domain\Entities\OrganizationMembership;
+use Libok\Domain\Entities\OrganizationRole;
 use Libok\Domain\Entities\OutboxEvent;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
@@ -29,7 +30,7 @@ use Tests\Framework\PostgreSqlFixtures;
 final class RowLevelSecurityTest extends KernelTestCase
 {
     private const TENANT_TABLES = [
-        'items', 'item_notes', 'organization_memberships', 'outbox_events', 'idempotency_keys', 'audit_logs',
+        'items', 'item_notes', 'organization_memberships', 'organization_roles', 'outbox_events', 'idempotency_keys', 'audit_logs',
     ];
 
     private Connection $application;
@@ -63,6 +64,7 @@ final class RowLevelSecurityTest extends KernelTestCase
             $audit->setCreatedAt(new \DateTimeImmutable());
             $audit->recordInOrganization($organization->getId());
             foreach ([
+                new OrganizationRole($organization->getId(), 'Role of ' . $slug, MembershipRole::MEMBER, []),
                 new ItemNote($item, 'Note of ' . $slug),
                 new OrganizationMembership($organization, $shared, MembershipRole::MEMBER),
                 new OutboxEvent('unknown', [], organizationId: $organization->getId()),
@@ -171,6 +173,17 @@ final class RowLevelSecurityTest extends KernelTestCase
             ['own', $this->organizations['a'], $this->items['a'], 'x'],
         ));
         $this->assertRefused($insert, ['foreign', $this->organizations['a'], $this->items['b'], 'x'], '23503');
+    }
+
+    public function testAMembershipCannotUseARoleOfAnotherOrganization(): void
+    {
+        $roles = PostgreSqlFixtures::connection()->fetchAllKeyValue('SELECT organization_id, id FROM organization_roles');
+        $this->actIn('a');
+        self::assertSame(1, $this->application->executeStatement(
+            'UPDATE organization_memberships SET role_id = ?',
+            [$roles[$this->organizations['a']]],
+        ));
+        $this->assertRefused('UPDATE organization_memberships SET role_id = ?', [$roles[$this->organizations['b']]], '23503');
     }
 
     public function testTheAuditLogCannotBeChanged(): void
