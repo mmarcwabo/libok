@@ -11,6 +11,7 @@ use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\MembershipRole;
 use Libok\Framework\Core\Application;
+use Libok\Infrastructure\Persistence\PlatformSql;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -111,7 +112,13 @@ abstract class KernelTestCase extends TestCase
         }
         $tool = new SchemaTool($entityManager);
         $metadata = $entityManager->getMetadataFactory()->getAllMetadata();
-        $tool->dropSchema($metadata);
+        if (PlatformSql::isPostgreSQL($connection->getDatabasePlatform())) {
+            // dropSchema() fails on a migrated database: its foreign keys have other names.
+            $connection->executeStatement('DROP SCHEMA public CASCADE');
+            $connection->executeStatement('CREATE SCHEMA public');
+        } else {
+            $tool->dropSchema($metadata);
+        }
         $tool->createSchema($metadata);
         $entityManager->clear();
 
