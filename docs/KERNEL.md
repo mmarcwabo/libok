@@ -32,23 +32,36 @@ Turn these on only when the product needs them:
 
 Tenancy is a module, not a hidden global. If you are single-tenant, leave organizations unused and do not put `tenant` on routes.
 
-## Users and ranks
+## Roles and permissions
 
-`/api/v1/users` works on the members of the current organization. Authority comes from the **membership** role there; platform-wide `admin` and `manager` roles give no access.
+What a person may do comes from their membership of the current organization, read again on each request. There are two separate questions:
 
-Ranks: `owner` > `admin` > `manager` > `member`.
+- **Permission**: may they do this at all? For example `items.update`.
+- **Rank**: may they do it to this person or role? `owner` > `admin` > `manager` > `member`.
+
+Permissions are listed in `config/permissions.php`, each with the lowest built-in role that has it. There are no wildcards. Each organization can add its own roles (`/api/v1/roles`): a name, a level below owner, and a list of permissions. The level is a rank only: it brings none of the permissions of the built-in role of that name. It cannot change afterwards.
 
 | Rule | Effect |
 |---|---|
-| Owner, admin and manager can list and read all members | A plain member gets 403 |
-| Creating, changing and removing need a strictly higher rank | Equal or higher rank: 403. This includes your own record |
-| `role` sets the organization role | It must be below your own rank |
+| Nobody gives a permission they do not have | Applies to creating, changing and assigning roles, built-in ones too |
+| People and roles can be managed only from a strictly higher rank | Equal or higher: 403. So nobody changes their own role |
+| Choosing a role needs `roles.assign` | Without it, a new member becomes `member` |
+| A role that members still have cannot be deleted | 409 |
 | `roles` sets platform roles, at creation only | Anything above `member` needs a platform administrator (`super_admin`) |
-| `DELETE` ends the membership | The account is kept |
+| `DELETE /users/{id}` ends the membership | The account is kept, and a custom role is taken back |
 | Name and email belong to the account | An organization can change them only if the person is in no other organization and has no platform role above `member` |
-| User of another organization | Same 404 as an unknown id |
+| User or role of another organization | Same answer as an unknown id |
 
-A platform administrator who sends `X-Organization` acts in that organization, member or not. Without the header they work on all accounts, and `DELETE` then deletes the account. The HTML user screens work on all accounts, so only platform administrators can open them.
+### Adding a permission
+
+1. Add it to `config/permissions.php`. The built-in roles from that level up have it at once, in every organization. Custom roles do not.
+2. Put it on the route: `[...$tenant, 'permission:invoices.read']`. A name that is not in the list stops the application at start. `idempotency` goes after it.
+
+`RoutePermissionTest` fails for a route without a permission, unless it is on the short reviewed list in that test.
+
+`GET /me/organizations` and `GET /me/permissions` are for a switch screen and for hiding menus. They protect nothing.
+
+A platform administrator who sends `X-Organization` manages the users and roles of that organization, member or not. Routes with the `tenant` middleware, such as items and uploads, still need a membership, although `/me/permissions` lists every permission for them. Without the header they work on all accounts, and `DELETE` then deletes the account. The HTML user screens work on all accounts, so only platform administrators can open them.
 
 A person removed from an organization cannot be added back through this API: their email still exists (409). That needs an invitation flow.
 

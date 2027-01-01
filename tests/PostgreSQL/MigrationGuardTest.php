@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\Exception\AbortMigration;
 use Libok\Migrations\Version20270102120000;
+use Libok\Migrations\Version20270103120000;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Tests\Framework\KernelTestCase;
@@ -75,6 +76,42 @@ final class MigrationGuardTest extends KernelTestCase
         $this->migrateUp();
     }
 
+    public function testGoingBackGivesNobodyMoreThanTheyHad(): void
+    {
+        $this->admin->executeStatement("INSERT INTO organizations (id, name, slug, status, created_at, updated_at) VALUES ('o', 'o', 'o', 'active', now(), now())");
+        $member = ['files.upload', 'items.create', 'items.delete', 'items.read', 'items.update'];
+        foreach ([
+            'nothing' => [],
+            'one-less' => array_slice($member, 1),
+            'same' => $member,
+            'more' => [...$member, 'users.read'],
+        ] as $name => $permissions) {
+            $this->admin->executeStatement("INSERT INTO organization_roles (id, organization_id, name, level, permissions, created_at, updated_at) VALUES (?, 'o', ?, 'admin', ?, now(), now())", [$name, $name, json_encode($permissions)]);
+            $this->addHolder($name, 'active', $name);
+        }
+        $this->addHolder('removed', 'removed', 'same');
+        $this->addHolder('built-in', 'active', null);
+        $this->admin->executeStatement('SET LOCAL ROLE ' . $this->admin->quoteIdentifier((string) $_ENV['DB_MIGRATION_USER']));
+
+        $this->execute('down', Version20270103120000::class);
+
+        $this->admin->executeStatement('RESET ROLE');
+        self::assertEquals([
+            'built-in' => 'admin active',
+            'more' => 'member active',
+            'nothing' => 'member suspended',
+            'one-less' => 'member suspended',
+            'removed' => 'member removed',
+            'same' => 'member active',
+        ], $this->admin->fetchAllKeyValue("SELECT id, role || ' ' || status FROM organization_memberships"));
+    }
+
+    private function addHolder(string $id, string $status, ?string $roleId): void
+    {
+        $this->admin->executeStatement("INSERT INTO users (id, name, email, password, created_at, status, roles) VALUES (?, 'u', ?, 'x', now(), 'active', '[]')", [$id, $id . '@example.test']);
+        $this->admin->executeStatement("INSERT INTO organization_memberships (id, organization_id, user_id, status, role, role_id, is_default, created_at, updated_at) VALUES (?, 'o', ?, ?, 'admin', ?, false, now(), now())", [$id, $id, $status, $roleId]);
+    }
+
     /**
      * A common earlier setup: GRANT ALL on everything, partly passed on by the application.
      */
@@ -83,6 +120,7 @@ final class MigrationGuardTest extends KernelTestCase
         $owner = $this->admin->quoteIdentifier((string) $_ENV['DB_MIGRATION_USER']);
         $application = $this->admin->quoteIdentifier($this->applicationRole);
         $this->admin->executeStatement('SET LOCAL ROLE ' . $owner);
+        $this->execute('down', Version20270103120000::class);
         $this->execute('down');
         $this->admin->executeStatement('GRANT ALL ON ALL TABLES IN SCHEMA public TO ' . $application . ' WITH GRANT OPTION');
         $this->admin->executeStatement('CREATE TABLE of_the_product (id int)');
@@ -105,9 +143,10 @@ final class MigrationGuardTest extends KernelTestCase
         self::assertNull($this->admin->fetchOne("SELECT organization_id FROM outbox_events WHERE id = 'old'"));
     }
 
-    private function execute(string $direction): void
+    /** @param class-string<Version20270102120000|Version20270103120000> $version */
+    private function execute(string $direction, string $version = Version20270102120000::class): void
     {
-        $migration = new Version20270102120000($this->admin, new NullLogger());
+        $migration = new $version($this->admin, new NullLogger());
         $migration->{$direction}(new Schema());
         foreach ($migration->getSql() as $query) {
             $this->admin->executeStatement($query->getStatement());

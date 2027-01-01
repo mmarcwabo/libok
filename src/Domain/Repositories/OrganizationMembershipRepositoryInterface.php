@@ -14,6 +14,18 @@ interface OrganizationMembershipRepositoryInterface
     public function findInOrganization(string $organizationId, string $userId): ?OrganizationMembership;
 
     /**
+     * Reads the latest state and keeps others from changing it until the transaction ends.
+     */
+    public function findInOrganizationForUpdate(string $organizationId, string $userId): ?OrganizationMembership;
+
+    /**
+     * For the person themselves, before an organization is chosen.
+     *
+     * @return list<OrganizationMembership>
+     */
+    public function findActiveOfUser(string $userId): array;
+
+    /**
      * @param 'asc'|'desc' $direction
      * @return list<OrganizationMembership>
      */

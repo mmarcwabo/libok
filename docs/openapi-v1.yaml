@@ -71,9 +71,62 @@ components:
           description: Role in the current organization. Absent when a platform administrator names no organization.
           allOf:
             - $ref: "#/components/schemas/OrganizationRole"
+        organization_role_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The custom role, if any. organization_role is then only its level.
     OrganizationRole:
       type: string
       enum: [owner, admin, manager, member]
+    Role:
+      type: object
+      required: [id, name, level, built_in, permissions]
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Null for a built-in role.
+        name:
+          type: string
+        level:
+          $ref: "#/components/schemas/OrganizationRole"
+        built_in:
+          type: boolean
+        permissions:
+          type: array
+          items:
+            type: string
+    RoleCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 80
+          description: Unique in the organization. Not the name of a built-in role.
+        level:
+          type: string
+          enum: [admin, manager, member]
+          default: member
+          description: Rank for managing people. Must be below the caller's. Cannot change later.
+        permissions:
+          type: array
+          description: The caller must have each of them.
+          items:
+            type: string
+    RoleUpdate:
+      type: object
+      description: Omitted fields keep their value. Permissions are replaced as a whole.
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        permissions:
+          type: array
+          items:
+            type: string
     UserCreate:
       type: object
       required: [name, email, password]
@@ -89,6 +142,10 @@ components:
           description: Must be below the caller's rank. Defaults to member.
           allOf:
             - $ref: "#/components/schemas/OrganizationRole"
+        role_id:
+          type: string
+          format: uuid
+          description: A custom role, instead of role.
         roles:
           type: array
           description: Platform roles. Anything above member needs a platform administrator.
@@ -106,6 +163,10 @@ components:
           format: email
         role:
           $ref: "#/components/schemas/OrganizationRole"
+        role_id:
+          type: string
+          format: uuid
+          description: A custom role, instead of role.
 paths:
   /health/live:
     get:
@@ -179,14 +240,49 @@ paths:
           description: OK
         "401":
           description: Missing or expired access cookie
+  /me/organizations:
+    get:
+      summary: Organizations the caller can name in X-Organization
+      responses:
+        "200":
+          description: Active memberships, with role and default
+        "401":
+          description: Missing or expired access cookie
+  /me/permissions:
+    get:
+      summary: What the caller may do in the current organization
+      description: >-
+        For hiding menus. Every request is checked again. A platform administrator gets every permission,
+        but still needs a membership for items and uploads.
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Permissions
+        "403":
+          description: No active membership
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
   /uploads:
     post:
       summary: Store an uploaded file
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
       responses:
         "201":
           description: Stored
         "401":
           description: Authentication required
+        "403":
+          description: No active membership, or no files.upload permission
         "422":
           description: Rejected path or MIME type
   /users:
@@ -221,7 +317,7 @@ paths:
         "401":
           description: Authentication required
         "403":
-          description: No active membership, or the organization role is member
+          description: No active membership, or no users.read permission
         "404":
           description: Unknown or inactive X-Organization (platform administrator only)
     post:
@@ -244,7 +340,7 @@ paths:
         "400":
           description: Invalid input
         "403":
-          description: Role equal to or above the caller's rank, or platform role refused
+          description: No users.create permission, or role refused (rank, missing permission, or platform role)
         "404":
           description: Unknown or inactive X-Organization (platform administrator only)
         "409":
@@ -268,7 +364,7 @@ paths:
         "200":
           description: User
         "403":
-          description: No active membership, or the organization role is member
+          description: No active membership, or no users.read permission
         "404":
           description: Unknown id, or user of another organization
     patch:
@@ -302,6 +398,129 @@ paths:
           description: Unknown id, or user of another organization
         "409":
           description: You cannot remove yourself
+  /permissions:
+    get:
+      summary: Every permission a role can have
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Names, as module.action
+        "403":
+          description: No roles.read permission
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
+  /roles:
+    get:
+      summary: Roles of the current organization, built-in ones first
+      description: A platform administrator must send X-Organization, here and below.
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Roles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Role"
+        "400":
+          description: Platform administrator without X-Organization
+        "403":
+          description: No roles.read permission
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
+    post:
+      summary: Create a role
+      parameters:
+        - name: X-Organization
+          in: header
+          description: Organization id or slug. Defaults to the caller's default membership.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleCreate"
+      responses:
+        "201":
+          description: Created
+        "400":
+          description: Invalid name, level or permission
+        "403":
+          description: No roles.manage permission, level not below the caller's, or a permission the caller lacks
+        "404":
+          description: Unknown or inactive X-Organization (platform administrator only)
+        "409":
+          description: Name already used
+  /roles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: X-Organization
+        in: header
+        description: Organization id or slug. Defaults to the caller's default membership.
+        schema:
+          type: string
+    get:
+      summary: Get a custom role
+      responses:
+        "200":
+          description: Role
+        "400":
+          description: Platform administrator without X-Organization
+        "404":
+          description: Unknown id, role of another organization, or unknown X-Organization
+    patch:
+      summary: Rename a role or replace its permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleUpdate"
+      responses:
+        "200":
+          description: Updated. Works at once for everyone who has the role
+        "400":
+          description: Invalid name or permission, or a level was sent
+        "403":
+          description: No roles.manage permission, role not below the caller's level, or an added permission the caller lacks
+        "404":
+          description: Unknown id, role of another organization, or unknown X-Organization
+        "409":
+          description: Name already used
+    delete:
+      summary: Delete a role nobody has
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          description: Platform administrator without X-Organization
+        "403":
+          description: No roles.manage permission, or role not below the caller's level
+        "404":
+          description: Unknown id, role of another organization, or unknown X-Organization
+        "409":
+          description: Members still have this role
   /items:
     get:
       summary: List items in the current organization
@@ -332,7 +551,7 @@ paths:
         "401":
           description: Authentication required
         "403":
-          description: Tenant membership required
+          description: No active membership, or missing permission
     post:
       summary: Create an item in the current organization
       parameters:
@@ -350,7 +569,7 @@ paths:
         "400":
           description: Invalid title
         "403":
-          description: Tenant membership required
+          description: No active membership, or missing permission
   /items/{id}:
     parameters:
       - name: id

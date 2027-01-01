@@ -10,6 +10,9 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\ORMSetup;
+use Libok\Application\Authorization\AccessResolver;
+use Libok\Application\Authorization\PermissionCatalog;
+use Libok\Application\Authorization\RoleSelector;
 use Libok\Application\Contracts\CacheStoreInterface;
 use Libok\Application\Contracts\JobQueueInterface;
 use Libok\Application\Contracts\MailerInterface;
@@ -34,15 +37,23 @@ use Libok\Application\UseCases\Membership\ListMembersUseCase;
 use Libok\Application\UseCases\Membership\RemoveMemberUseCase;
 use Libok\Application\UseCases\Membership\UpdateMemberUseCase;
 use Libok\Application\UseCases\RegisterUserUseCase;
+use Libok\Application\UseCases\Role\CreateRoleUseCase;
+use Libok\Application\UseCases\Role\DeleteRoleUseCase;
+use Libok\Application\UseCases\Role\FindRoleUseCase;
+use Libok\Application\UseCases\Role\ListRolesUseCase;
+use Libok\Application\UseCases\Role\UpdateRoleUseCase;
 use Libok\Application\UseCases\UpdateItemUseCase;
 use Libok\Application\UseCases\UpdateUserUseCase;
 use Libok\Domain\Repositories\AuditLogRepositoryInterface;
 use Libok\Domain\Repositories\ItemRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
+use Libok\Domain\Repositories\OrganizationRoleRepositoryInterface;
 use Libok\Domain\Repositories\RefreshTokenRepositoryInterface;
 use Libok\Domain\Repositories\UserRepositoryInterface;
+use Libok\Framework\Controllers\Api\AccountController;
 use Libok\Framework\Controllers\Api\AuthController as ApiAuthController;
 use Libok\Framework\Controllers\Api\ItemController;
+use Libok\Framework\Controllers\Api\RoleController;
 use Libok\Framework\Controllers\Api\UploadController;
 use Libok\Framework\Controllers\Api\UserController as ApiUserController;
 use Libok\Framework\Controllers\AuthController;
@@ -73,6 +84,7 @@ use Libok\Infrastructure\Persistence\ReopeningEntityManager;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineAuditLogRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineItemRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationMembershipRepository;
+use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationRoleRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineRefreshTokenRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
 use Libok\Infrastructure\Persistence\TenantConnection;
@@ -305,6 +317,15 @@ $containerBuilder->addDefinitions([
     UserRepositoryInterface::class => DI\autowire(DoctrineUserRepository::class),
     RefreshTokenRepositoryInterface::class => DI\autowire(DoctrineRefreshTokenRepository::class),
     AuditLogRepositoryInterface::class => DI\autowire(DoctrineAuditLogRepository::class),
+    OrganizationRoleRepositoryInterface::class => DI\autowire(DoctrineOrganizationRoleRepository::class),
+    PermissionCatalog::class => DI\factory(static fn (): PermissionCatalog => new PermissionCatalog(require __DIR__ . '/permissions.php')),
+    AccessResolver::class => DI\autowire(),
+    RoleSelector::class => DI\autowire(),
+    CreateRoleUseCase::class => DI\autowire(),
+    DeleteRoleUseCase::class => DI\autowire(),
+    FindRoleUseCase::class => DI\autowire(),
+    ListRolesUseCase::class => DI\autowire(),
+    UpdateRoleUseCase::class => DI\autowire(),
     OrganizationMembershipRepositoryInterface::class => DI\autowire(DoctrineOrganizationMembershipRepository::class),
     ItemRepositoryInterface::class => DI\autowire(DoctrineItemRepository::class),
     LoginUseCase::class => DI\autowire(),
@@ -345,6 +366,8 @@ $containerBuilder->addDefinitions([
     AuthController::class => DI\autowire(),
     ApiAuthController::class => DI\autowire(),
     ApiUserController::class => DI\autowire(),
+    AccountController::class => DI\autowire(),
+    RoleController::class => DI\autowire(),
     UploadController::class => DI\autowire(),
     ItemController::class => DI\autowire(),
     UserController::class => DI\autowire(),

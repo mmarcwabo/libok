@@ -95,7 +95,7 @@ class UserController extends BaseController
                     $name,
                     $email,
                     $password,
-                    $role ?? MembershipRole::MEMBER,
+                    $role,
                     $roles,
                 ));
             }
@@ -184,6 +184,9 @@ class UserController extends BaseController
         if ($value !== null && !is_scalar($value)) {
             throw new \InvalidArgumentException(ucfirst($field) . ' must be a string.');
         }
+        if (is_string($value) && !mb_check_encoding($value, 'UTF-8')) {
+            throw new \InvalidArgumentException(ucfirst($field) . ' must be valid text.');
+        }
 
         return $value === null ? null : (string) $value;
     }
@@ -201,9 +204,19 @@ class UserController extends BaseController
         return array_values(array_filter($roles, 'is_string'));
     }
 
-    private function membershipRole(Request $request): ?MembershipRole
+    /**
+     * 'role' names a built-in role, 'role_id' a custom one.
+     */
+    private function membershipRole(Request $request): string|MembershipRole|null
     {
         $role = $request->request->all()['role'] ?? null;
+        $roleId = $request->request->all()['role_id'] ?? null;
+        if ($role !== null && $roleId !== null) {
+            throw new \InvalidArgumentException('Send either role or role_id.');
+        }
+        if ($roleId !== null) {
+            return is_string($roleId) && mb_check_encoding($roleId, 'UTF-8') ? $roleId : throw new \InvalidArgumentException('Unknown organization role.');
+        }
         if ($role === null) {
             return null;
         }

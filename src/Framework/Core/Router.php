@@ -102,6 +102,12 @@ class Router
     {
         $fullPath = $this->groupPrefix . $path;
         $allMiddleware = array_merge($this->globalMiddleware, $this->groupMiddleware, $middleware);
+        foreach ($allMiddleware as $alias) {
+            if (str_contains($alias, ':')) {
+                // A mistake in the argument stops the start, not one request in production.
+                $this->middlewareRegistry->resolve($alias);
+            }
+        }
 
         $this->routes[] = [
             'method' => strtoupper($method),
@@ -109,6 +115,18 @@ class Router
             'handler' => $handler,
             'middleware' => $allMiddleware,
         ];
+    }
+
+    /**
+     * @return list<array{method: string, pattern: string, middleware: list<string>}>
+     */
+    public function routes(): array
+    {
+        return array_map(static fn (array $route): array => [
+            'method' => $route['method'],
+            'pattern' => $route['pattern'],
+            'middleware' => $route['middleware'],
+        ], $this->routes);
     }
 
     public function dispatch(Request $request): Response
@@ -156,7 +174,8 @@ class Router
         $regex = preg_replace('/:(\w+)/', '(?P<$1>[^/]+)', $regex) ?? $regex;
         $regex = '#^' . $regex . '$#';
 
-        if (!preg_match($regex, $uri, $matches)) {
+        // PostgreSQL refuses a parameter that is not valid UTF-8. No such address exists.
+        if (!mb_check_encoding($uri, 'UTF-8') || !preg_match($regex, $uri, $matches)) {
             return null;
         }
 

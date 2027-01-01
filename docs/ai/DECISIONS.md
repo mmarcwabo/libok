@@ -107,3 +107,32 @@ A setting for the whole connection: simpler, but it leaks to the next request af
 
 **Date**
 2027-01-01
+
+## ADR-004 - Permissions per organization, on every route
+
+**Status:** Accepted (owner, 2027-01-01)
+
+**Context**
+Membership roles were stored, but only `/users` looked at them (LB-04). Organizations differ in who may do what (oerp ADR-008).
+
+**Decision**
+- One list of permissions in code, without wildcards. Each route names one, and a test fails otherwise.
+- The four built-in roles stay in code, with the access they had. Each organization can add roles of its own.
+- Rank and permission stay separate. Rank decides on whom one may act, and a custom role places itself with a fixed level below owner.
+- Nobody gives a permission or a rank they do not have. The checks run on locked rows of the person and the role. The caller's own access is read once, at the start of the request: a request already running when the caller loses a right still completes.
+- Permissions are read from the database on each request, never from the token.
+
+**Alternatives considered**
+Copying the built-in roles into each organization: every new permission would then need a data migration. Wildcards, as in Oklass: they needed a growing list of exceptions. Grants and denials per person, as in Oklass: harder to audit, and custom roles cover the need. A level that can change: every membership would have to follow.
+
+**Consequences**
+- Breaking: uploads need an organization and `files.upload`.
+- Breaking for code: `TenantResolutionMiddleware`, `UserAdministrationMiddleware`, the membership use cases and `UserAdministrator` take new arguments. `MembershipRole::canManageUsers()` is gone: check `users.read` and the other permissions. Other implementations of `OrganizationMembershipRepositoryInterface` need two more methods.
+- One more query per request for people with a custom role.
+- Adding a permission gives it to the built-in roles of every organization at once.
+
+**Migration / rollback impact**
+`Version20270103120000` adds a table and an optional column. Memberships keep their role. `down()` turns holders of a custom role into `member`, and suspends those who had less than a member, so that nobody gains access. Running `up()` again does not undo this.
+
+**Date**
+2027-01-01

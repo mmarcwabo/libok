@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Libok\Application\Authorization\PermissionCatalog;
 use Libok\Framework\Core\Application;
+use Libok\Framework\Core\MiddlewareInterface;
 use Libok\Framework\Core\MiddlewareRegistry;
 use Libok\Framework\Core\Router;
 use Libok\Framework\Middleware\AuditMiddleware;
@@ -12,6 +14,7 @@ use Libok\Framework\Middleware\CorsMiddleware;
 use Libok\Framework\Middleware\IdempotencyMiddleware;
 use Libok\Framework\Middleware\JsonBodyMiddleware;
 use Libok\Framework\Middleware\OperatorMiddleware;
+use Libok\Framework\Middleware\PermissionMiddleware;
 use Libok\Framework\Middleware\RateLimitMiddleware;
 use Libok\Framework\Middleware\RequestContextMiddleware;
 use Libok\Framework\Middleware\SecurityHeadersMiddleware;
@@ -47,6 +50,10 @@ $middlewareRegistry->register('audit', AuditMiddleware::class);
 $middlewareRegistry->register('tenant_reset', TenantResetMiddleware::class);
 $middlewareRegistry->register('tenant', TenantResolutionMiddleware::class);
 $middlewareRegistry->register('user_administration', UserAdministrationMiddleware::class);
+$permissions = $container->get(PermissionCatalog::class);
+$middlewareRegistry->registerFactory('permission', static fn (string $permission): MiddlewareInterface => $permissions->has($permission)
+    ? new PermissionMiddleware($permission)
+    : throw new LogicException("Unknown permission: {$permission}. Add it to config/permissions.php."));
 $middlewareRegistry->register('session', SessionMiddleware::class);
 
 $router = new Router($container, $middlewareRegistry);

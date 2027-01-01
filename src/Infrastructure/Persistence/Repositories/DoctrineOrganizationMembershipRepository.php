@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Libok\Infrastructure\Persistence\Repositories;
 
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use Libok\Domain\Entities\OrganizationMembership;
 use Libok\Domain\Enums\MembershipStatus;
@@ -24,14 +26,38 @@ final class DoctrineOrganizationMembershipRepository implements OrganizationMemb
 
     public function findInOrganization(string $organizationId, string $userId): ?OrganizationMembership
     {
-        $membership = $this->inOrganization($organizationId)
-            ->select('m', 'u')
-            ->andWhere('u.id = :user')
-            ->setParameter('user', $userId)
-            ->getQuery()
+        $membership = $this->ofUser($organizationId, $userId)->getOneOrNullResult();
+
+        return $membership instanceof OrganizationMembership ? $membership : null;
+    }
+
+    public function findInOrganizationForUpdate(string $organizationId, string $userId): ?OrganizationMembership
+    {
+        $membership = $this->ofUser($organizationId, $userId)
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
             ->getOneOrNullResult();
 
         return $membership instanceof OrganizationMembership ? $membership : null;
+    }
+
+    public function findActiveOfUser(string $userId): array
+    {
+        /** @var list<OrganizationMembership> $memberships */
+        $memberships = $this->entityManager->createQueryBuilder()
+            ->select('m', 'o')
+            ->from(OrganizationMembership::class, 'm')
+            ->join('m.organization', 'o')
+            ->where('IDENTITY(m.user) = :user')
+            ->andWhere('m.status = :active')
+            ->orderBy('o.name', 'ASC')
+            ->addOrderBy('o.id', 'ASC')
+            ->setParameter('user', $userId)
+            ->setParameter('active', MembershipStatus::ACTIVE)
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter($memberships, static fn (OrganizationMembership $m): bool => $m->isActive()));
     }
 
     public function paginateInOrganization(
@@ -77,6 +103,15 @@ final class DoctrineOrganizationMembershipRepository implements OrganizationMemb
     {
         $this->entityManager->persist($membership);
         $this->entityManager->flush();
+    }
+
+    private function ofUser(string $organizationId, string $userId): Query
+    {
+        return $this->inOrganization($organizationId)
+            ->select('m', 'u')
+            ->andWhere('u.id = :user')
+            ->setParameter('user', $userId)
+            ->getQuery();
     }
 
     private function inOrganization(string $organizationId): QueryBuilder
