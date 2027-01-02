@@ -275,3 +275,38 @@ Counters are per web server. Not tested behind a real proxy. Another site can si
 
 **Follow-up**
 Step 5c: two-factor sign-in.
+
+### 2027-01-02 - Two-factor sign-in (LB-09)
+
+**Task**
+A second factor for accounts, which an organization or the platform can require.
+
+**Components affected**
+Sign-in of the API and of the HTML screens, sessions, organizations, encryption of secrets, mail, `bin/libok`.
+
+**Behavior changed**
+Nothing until someone turns it on. See `docs/KERNEL.md`, "Two-factor sign-in".
+
+**Database**
+`Version20270106120000`: `user_two_factor`, `user_sessions.two_factor_at`, `organizations.two_factor_required`.
+
+**Dependencies**
+None
+
+**Tests**
+SQLite and PostgreSQL: set-up, sign-in, used and wrong codes, recovery codes, missing and replaced key, organizations, platform administrators, HTML screens, command line. Codes are checked against the examples of RFC 6238.
+
+**Security review**
+Separate verifier, see below
+
+**Verifier**
+PASS WITH CONDITIONS. Fixed, each with a test: a missing key used up the count of wrong codes, a pending sign-in survived a new set-up, a malformed key stopped every sign-in, a pause could last seconds, and a misspelled `PLATFORM_TWO_FACTOR_REQUIRED` was off. Tests were added for simultaneous requests. The fixes were not reviewed again.
+
+**Architecture**
+ADR-008
+
+**Known limitations**
+It is set up through the API only: the HTML screens have no page for it. Counters are per web server.
+
+**Follow-up**
+Step 5d: support access.

@@ -39,6 +39,10 @@ class UserSession
     #[ORM\Column(name: 'expires_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $expiresAt;
 
+    /** When a code of the authenticator app was given for this session. */
+    #[ORM\Column(name: 'two_factor_at', type: 'datetimetz_immutable', nullable: true)]
+    private ?\DateTimeImmutable $twoFactorAt = null;
+
     public function __construct(User $user, \DateTimeImmutable $expiresAt, ?string $ipAddress = null, ?string $userAgent = null)
     {
         $this->id = Uuid::uuid4()->toString();
@@ -53,6 +57,16 @@ class UserSession
     {
         $this->lastUsedAt = new \DateTimeImmutable();
         $this->expiresAt = $expiresAt;
+    }
+
+    public function setTwoFactor(bool $given): void
+    {
+        $this->twoFactorAt = $given ? new \DateTimeImmutable() : null;
+    }
+
+    public function hasTwoFactor(): bool
+    {
+        return $this->twoFactorAt !== null;
     }
 
     public function isExpired(): bool

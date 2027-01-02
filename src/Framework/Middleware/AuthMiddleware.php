@@ -53,12 +53,14 @@ class AuthMiddleware implements MiddlewareInterface
         }
 
         $sessionId = $payload[SessionService::CLAIM] ?? null;
-        if (!is_string($sessionId) || $this->sessions->findActive($sessionId, $userId) === null) {
+        $session = is_string($sessionId) ? $this->sessions->findActive($sessionId, $userId) : null;
+        if ($session === null) {
             return $this->unauthorized('Authentication required.');
         }
 
         $this->tenantContext->identify($userId);
-        $request->attributes->set('auth_session_id', $sessionId);
+        $request->attributes->set('auth_session_id', $session->getId());
+        $request->attributes->set('auth_two_factor', $session->hasTwoFactor());
         $request->attributes->set('auth_user', $user);
         $request->attributes->set('auth_user_id', $userId);
         $request->attributes->set('auth_roles', $user->getRoleNames());

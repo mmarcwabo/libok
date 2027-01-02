@@ -63,6 +63,11 @@ use Libok\Application\UseCases\Role\DeleteRoleUseCase;
 use Libok\Application\UseCases\Role\FindRoleUseCase;
 use Libok\Application\UseCases\Role\ListRolesUseCase;
 use Libok\Application\UseCases\Role\UpdateRoleUseCase;
+use Libok\Application\UseCases\TwoFactor\ReencryptSecretsUseCase;
+use Libok\Application\UseCases\TwoFactor\ResetTwoFactorUseCase;
+use Libok\Application\UseCases\TwoFactor\SetUpTwoFactorUseCase;
+use Libok\Application\UseCases\TwoFactor\TwoFactorCheck;
+use Libok\Application\UseCases\TwoFactor\TwoFactorSignIn;
 use Libok\Application\UseCases\UpdateItemUseCase;
 use Libok\Application\UseCases\UpdateUserUseCase;
 use Libok\Domain\Repositories\AccountTokenRepositoryInterface;
@@ -72,6 +77,7 @@ use Libok\Domain\Repositories\OrganizationInvitationRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationMembershipRepositoryInterface;
 use Libok\Domain\Repositories\OrganizationRoleRepositoryInterface;
 use Libok\Domain\Repositories\RefreshTokenRepositoryInterface;
+use Libok\Domain\Repositories\TwoFactorRepositoryInterface;
 use Libok\Domain\Repositories\UserRepositoryInterface;
 use Libok\Domain\Repositories\UserSessionRepositoryInterface;
 use Libok\Framework\Controllers\Api\AccountController;
@@ -79,7 +85,9 @@ use Libok\Framework\Controllers\Api\AccountSecurityController;
 use Libok\Framework\Controllers\Api\AuthController as ApiAuthController;
 use Libok\Framework\Controllers\Api\InvitationController;
 use Libok\Framework\Controllers\Api\ItemController;
+use Libok\Framework\Controllers\Api\OrganizationController;
 use Libok\Framework\Controllers\Api\RoleController;
+use Libok\Framework\Controllers\Api\TwoFactorController;
 use Libok\Framework\Controllers\Api\UploadController;
 use Libok\Framework\Controllers\Api\UserController as ApiUserController;
 use Libok\Framework\Controllers\AuthController;
@@ -117,6 +125,7 @@ use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationInvitation
 use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationMembershipRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineOrganizationRoleRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineRefreshTokenRepository;
+use Libok\Infrastructure\Persistence\Repositories\DoctrineTwoFactorRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserSessionRepository;
 use Libok\Infrastructure\Persistence\TenantConnection;
@@ -129,6 +138,8 @@ use Libok\Infrastructure\Services\AuditLogService;
 use Libok\Infrastructure\Services\FileStorageService;
 use Libok\Infrastructure\Services\JwtService;
 use Libok\Infrastructure\Services\PasswordService;
+use Libok\Infrastructure\Services\SecretCipher;
+use Libok\Infrastructure\Services\TotpService;
 use Libok\Infrastructure\Storage\LocalPrivateStorage;
 use Libok\Infrastructure\Storage\NullMalwareScanner;
 use Libok\Infrastructure\Storage\S3CompatibleStorage;
@@ -316,6 +327,8 @@ $containerBuilder->addDefinitions([
     FileStorageService::class => DI\autowire(),
     JwtService::class => DI\autowire(),
     PasswordService::class => DI\autowire(),
+    SecretCipher::class => DI\factory(static fn (): SecretCipher => SecretCipher::fromEnvironment()),
+    TotpService::class => DI\autowire(),
     AuditLogService::class => DI\autowire(),
     AuditMiddleware::class => DI\autowire(),
     IdempotencyMiddleware::class => DI\autowire(),
@@ -355,6 +368,7 @@ $containerBuilder->addDefinitions([
     RefreshTokenRepositoryInterface::class => DI\autowire(DoctrineRefreshTokenRepository::class),
     UserSessionRepositoryInterface::class => DI\autowire(DoctrineUserSessionRepository::class),
     AccountTokenRepositoryInterface::class => DI\autowire(DoctrineAccountTokenRepository::class),
+    TwoFactorRepositoryInterface::class => DI\autowire(DoctrineTwoFactorRepository::class),
     AuditLogRepositoryInterface::class => DI\autowire(DoctrineAuditLogRepository::class),
     OrganizationRoleRepositoryInterface::class => DI\autowire(DoctrineOrganizationRoleRepository::class),
     PermissionCatalog::class => DI\factory(static fn (): PermissionCatalog => new PermissionCatalog(require __DIR__ . '/permissions.php')),
@@ -379,6 +393,11 @@ $containerBuilder->addDefinitions([
     ItemRepositoryInterface::class => DI\autowire(DoctrineItemRepository::class),
     SessionService::class => DI\autowire(),
     SignInGuard::class => DI\autowire(),
+    TwoFactorCheck::class => DI\autowire(),
+    TwoFactorSignIn::class => DI\autowire(),
+    SetUpTwoFactorUseCase::class => DI\autowire(),
+    ResetTwoFactorUseCase::class => DI\autowire(),
+    ReencryptSecretsUseCase::class => DI\autowire(),
     LoginUserUseCase::class => DI\autowire(),
     LoginUseCase::class => DI\autowire(),
     LogoutUseCase::class => DI\autowire(),
@@ -427,6 +446,8 @@ $containerBuilder->addDefinitions([
     ApiUserController::class => DI\autowire(),
     AccountController::class => DI\autowire(),
     AccountSecurityController::class => DI\autowire(),
+    TwoFactorController::class => DI\autowire(),
+    OrganizationController::class => DI\autowire(),
     RoleController::class => DI\autowire(),
     InvitationController::class => DI\autowire(),
     UploadController::class => DI\autowire(),

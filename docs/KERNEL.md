@@ -116,6 +116,36 @@ An unknown, used, replaced or expired link gets 404 `account.link_unusable`. No 
 
 To change the texts, language or addresses of the emails, bind another `AccountMailerInterface` in `config/services.php`.
 
+## Two-factor sign-in
+
+Needs `APP_ENCRYPTION_KEY`: 64 hexadecimal characters, made with `php -r "echo bin2hex(random_bytes(32));"`. Back it up apart from the database.
+
+**Turn it on**, signed in:
+
+1. `POST /me/two-factor/start` with `current_password` gives `otpauth_uri`, which the front end draws as a QR code, and `secret` to type instead.
+2. `POST /me/two-factor/confirm` with `two_factor_code`, within an hour, turns it on. It gives 8 recovery codes, shown once. The other sessions end and the person gets an email.
+
+The password must have been chosen by the owner of the account (403 `account.own_password_required`): otherwise whoever chose it could put their own phone on the account. `GET /me/two-factor` shows the state. `POST /me/two-factor/off` and `POST /me/two-factor/recovery-codes` need `current_password` and `two_factor_code`, which may be a recovery code.
+
+**Sign in.** After the right password, `POST /auth/login` answers 401 `auth.two_factor_required` and sets the cookie `two_factor` for 5 minutes. No session is open yet. `POST /auth/two-factor` with `two_factor_code` gives the usual answer and cookies.
+
+| Code | Meaning |
+|---|---|
+| 401 `auth.wrong_two_factor_code` | Wrong, or used before. Each code works once |
+| 401 `auth.two_factor_expired` | Start again with the password |
+| 429 `auth.two_factor_paused` | 5 wrong codes for this account within 15 minutes: a pause of 15 minutes. The right password does not reset the count. `security.two_factor_paused` is in the audit log |
+| 503 `auth.two_factor_unavailable` | The key is missing, malformed or wrong: see the log. Recovery codes still work |
+
+**Required by an organization.** An owner, or someone whose custom role from an owner has `organization.security`, sends `{"two_factor_required": true}` to `PATCH /organization/security`, from a session opened with a code. From then on, a session without one gets 403 `organization.two_factor_required` in that organization, platform administrators who name that organization included. Other organizations and the person's own account go on. `GET /me/organizations` says which ones require it.
+
+**Required from platform administrators** with `PLATFORM_TWO_FACTOR_REQUIRED=true`, recommended in production: 403 `platform.two_factor_required` until they use it. They can still sign in to set it up. Without this setting, a platform administrator who names no organization manages all accounts with the password alone, also those of organizations that require two-factor sign-in. Any value other than false, 0, no, off or empty turns it on.
+
+**Lost phone.** A recovery code replaces the app once. Without one, `php bin/libok two-factor:reset <email>` on the server turns it off, ends the sessions, tells the person and writes `security.two_factor_reset`. Check first that it is really them. A password reset does not turn it off, and no administrator of an organization can: others may use the account too.
+
+**Replace the key.** Move the present key to `APP_ENCRYPTION_KEY_PREVIOUS`, set a new `APP_ENCRYPTION_KEY`, restart, and run `php bin/libok secrets:reencrypt`. When it reports nothing unreadable, remove the previous key. Old backups still need it.
+
+In code, sign someone in with `TwoFactorSignIn::open()`, not `SessionService::open()`, which asks for no code. `SecretCipher` encrypts any other secret the application must read again; give it a context that names the row.
+
 ## Protection of sign-in and requests
 
 **Origin.** A request that changes something and carries cookies must say that it comes from this site, `CORS_ORIGIN`, `APP_URL` or `FRONTEND_URL`, otherwise it gets 403 `http.origin_refused`. Browsers say it by themselves. A script that uses the cookies must add an `Origin` header. Without cookies, a request that states no origin goes on, so webhooks work; one that states another site is refused. New groups of routes need the `origin` middleware.
@@ -124,9 +154,9 @@ To change the texts, language or addresses of the emails, bind another `AccountM
 
 | Limit, per 15 minutes | Counted by |
 |---|---|
-| 20 sign-ins, 20 refreshes | Address |
+| 20 sign-ins, 20 second steps, 20 refreshes | Address |
 | 10 registrations, and 10 of each password, email or invitation link route | Address |
-| 10 checks of the current password | Account |
+| 10 checks of the current password, 5 wrong two-factor codes | Account |
 | 100 uploads | Person |
 
 `/api` and `/api/v1` share their counts. Each IPv6 address counts by itself, although one visitor may have many.

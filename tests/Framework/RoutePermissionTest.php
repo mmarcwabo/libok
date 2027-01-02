@@ -14,7 +14,7 @@ final class RoutePermissionTest extends KernelTestCase
     /** Anyone, signed in or not. */
     private const PUBLIC = [
         'GET /health/live', 'GET /health/ready',
-        'POST /auth/register', 'POST /auth/login', 'POST /auth/refresh', 'POST /auth/logout',
+        'POST /auth/register', 'POST /auth/login', 'POST /auth/two-factor', 'POST /auth/refresh', 'POST /auth/logout',
         'POST /auth/password/forgot', 'POST /auth/password/reset', 'POST /auth/email/resend', 'POST /auth/email/confirm',
         // With the token from the email, and a rate limit.
         'POST /invitations/lookup', 'POST /invitations/accept',
@@ -24,12 +24,13 @@ final class RoutePermissionTest extends KernelTestCase
     private const OWN_ACCOUNT = [
         'GET /me', 'GET /me/organizations', 'GET /me/permissions', 'GET /secure/ping',
         'POST /me/password', 'POST /me/email', 'POST /me/email/confirm',
+        'GET /me/two-factor', 'POST /me/two-factor/start', 'POST /me/two-factor/confirm', 'POST /me/two-factor/off', 'POST /me/two-factor/recovery-codes',
         'GET /me/sessions', 'DELETE /me/sessions', 'DELETE /me/sessions/{id}',
     ];
 
     /** The HTML demo: sign-in, and screens that UserController keeps for platform administrators. */
     private const HTML = [
-        'GET /', 'GET /login', 'POST /login', 'GET /register', 'POST /register', 'GET /logout',
+        'GET /', 'GET /login', 'POST /login', 'POST /login/two-factor', 'GET /register', 'POST /register', 'GET /logout',
         'GET /users', 'GET /users/create', 'POST /users', 'GET /users/edit', 'POST /users/update', 'POST /users/delete',
         // Public files, by design of the kernel.
         'GET /storage/{path+}',
@@ -43,6 +44,7 @@ final class RoutePermissionTest extends KernelTestCase
         'POST /invitations/{id}/resend' => 'users.invite', 'DELETE /invitations/{id}' => 'users.invite',
         'GET /permissions' => 'roles.read', 'GET /roles' => 'roles.read', 'POST /roles' => 'roles.manage',
         'GET /roles/{id}' => 'roles.read', 'PATCH /roles/{id}' => 'roles.manage', 'DELETE /roles/{id}' => 'roles.manage',
+        'GET /organization/security' => 'organization.security', 'PATCH /organization/security' => 'organization.security',
         'POST /uploads' => 'files.upload',
         'GET /items' => 'items.read', 'POST /items' => 'items.create', 'GET /items/{id}' => 'items.read',
         'PATCH /items/{id}' => 'items.update', 'DELETE /items/{id}' => 'items.delete',

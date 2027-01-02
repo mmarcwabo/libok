@@ -57,6 +57,14 @@ final class SendAccountLinkUseCase
         $this->mailer->sendEmailChanged($previousEmail, (string) $this->users->findById($userId)?->getName());
     }
 
+    public function noticeOfTwoFactor(string $userId, bool $isOn): void
+    {
+        $user = $this->users->findById($userId);
+        if ($user !== null) {
+            $this->mailer->sendTwoFactorChanged($user->getEmail(), $user->getName(), $isOn);
+        }
+    }
+
     /**
      * @param callable(): ?AccountToken $find
      */

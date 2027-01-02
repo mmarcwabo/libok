@@ -239,3 +239,36 @@ None.
 
 **Date**
 2027-01-02
+
+---
+
+## ADR-008 - Two-factor sign-in
+
+**Status:** Accepted (owner, 2027-01-02)
+
+**Context**
+A stolen password opened everything. Customers of oerp want to require more from their staff (LB-09), and an account may belong to several organizations.
+
+**Decision**
+- Codes of an authenticator app (RFC 6238), adapted from Oklass, with 8 recovery codes. No new dependency: the front end draws the QR code.
+- The session remembers that a code was given. Organizations and the platform check the session, not the account.
+- An organization shuts out only itself. It cannot see or reset the second factor of an account.
+- Secrets are encrypted with AES-256-GCM, tied to their account, and name their key so that it can be replaced.
+- Without the key, a code cannot be checked and the sign-in is refused.
+- Recovery codes have 80 random bits and are stored as SHA-256. They do not need the key.
+- Turning it on needs a password chosen by the owner, as for a change of email (ADR-006).
+
+**Alternatives considered**
+Codes by SMS or email: weaker, and a cost for each message. Passkeys: better against false sites, but they need a dependency; they can be added beside this. A reset by an administrator of the organization: it would open the other organizations of the account.
+
+**Consequences**
+- Someone who shows a code to a false site within its 90 seconds is still deceived.
+- If the key is lost, everyone needs a recovery code or a reset.
+- Turning on the rule of an organization shuts out at once the members who have no second factor.
+- `LoginUseCase` and both `AuthController` need more arguments, and `AccountMailerInterface` has one more method.
+
+**Migration / rollback impact**
+One table and two columns. Going back signs the accounts in with the password alone, and forgets their secrets.
+
+**Date**
+2027-01-02

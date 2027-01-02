@@ -28,4 +28,6 @@ return [
     'roles.read' => MembershipRole::MANAGER,
     'roles.assign' => MembershipRole::MANAGER,
     'roles.manage' => MembershipRole::ADMIN,
+
+    'organization.security' => MembershipRole::OWNER,
 ];

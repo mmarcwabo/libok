@@ -26,4 +26,9 @@ interface AccountMailerInterface
      * To the address the account had before.
      */
     public function sendEmailChanged(string $to, string $name): void;
+
+    /**
+     * So that the person notices if it was someone else.
+     */
+    public function sendTwoFactorChanged(string $to, string $name, bool $isOn): void;
 }

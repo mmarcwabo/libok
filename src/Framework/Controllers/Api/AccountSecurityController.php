@@ -29,6 +29,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class AccountSecurityController extends BaseController
 {
+    use ReadsOwnAccount;
+
     public function __construct(
         private readonly RequestAccountLinkUseCase $requestLink,
         private readonly ResetPasswordUseCase $resetPassword,
@@ -187,38 +189,5 @@ final class AccountSecurityController extends BaseController
     private function unusable(): Response
     {
         return $this->error('This link is not valid any more.', 404, 'account.link_unusable');
-    }
-
-    private function audit(Request $request, string $action, ?string $objectId = null): void
-    {
-        $request->attributes->set('audit_action', $action);
-        $request->attributes->set('audit_object_id', $objectId);
-    }
-
-    private function userId(Request $request): string
-    {
-        return $this->attribute($request, 'auth_user_id');
-    }
-
-    private function sessionId(Request $request): string
-    {
-        return $this->attribute($request, 'auth_session_id');
-    }
-
-    private function attribute(Request $request, string $name): string
-    {
-        $value = $request->attributes->get($name);
-
-        return is_string($value) ? $value : throw new \LogicException('The auth middleware is required.');
-    }
-
-    private function text(Request $request, string $field): string
-    {
-        $value = $request->request->all()[$field] ?? '';
-        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
-            throw new \InvalidArgumentException(ucfirst(str_replace('_', ' ', $field)) . ' must be valid text.');
-        }
-
-        return $value;
     }
 }

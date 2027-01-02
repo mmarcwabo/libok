@@ -10,6 +10,7 @@ final class ContextSanitizer
         'authorization', 'cookie', 'set-cookie', 'password', 'passwd', 'secret',
         'token', 'access_token', 'refresh_token', 'api_key', 'apikey', 'private_key',
         'credit_card', 'card_number', 'cvv', 'db_password', 'mail_password',
+        'two_factor_code',
     ];
 
     public function sanitize(mixed $value, ?string $key = null, int $depth = 0): mixed

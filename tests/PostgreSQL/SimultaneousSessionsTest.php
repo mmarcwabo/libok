@@ -8,6 +8,7 @@ use Libok\Domain\Entities\AccountToken;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Enums\AccountTokenPurpose;
 use Libok\Infrastructure\Services\PasswordService;
+use Libok\Infrastructure\Services\TotpService;
 use Tests\Framework\KernelTestCase;
 use Tests\Framework\PostgreSqlFixtures;
 use Tests\Support\Command;
@@ -72,6 +73,49 @@ final class SimultaneousSessionsTest extends KernelTestCase
 
         self::assertEqualsCanonicalizing(['200', '404'], $this->during(self::LOCK, [$reset, $reset]));
         self::assertSame(0, $this->rows('user_sessions'));
+    }
+
+    public function testATwoFactorCodeUsedTwiceAtOnceWorksOnce(): void
+    {
+        $secret = $this->startTwoFactor();
+        $recoveryCode = $this->confirmTwoFactor($secret)[0];
+        $challenge = $this->cookiesFrom($this->jsonRequest('POST', '/api/v1/auth/login', [], [], [
+            'email' => 'ada@example.test', 'password' => 'password123',
+        ]))['two_factor'];
+
+        PostgreSqlFixtures::connection()->executeStatement('UPDATE user_two_factor SET last_counter = NULL');
+        foreach ([(new TotpService())->codeAt($secret, time()), $recoveryCode] as $done => $code) {
+            $second = ['', 'POST', '/api/v1/auth/two-factor', (string) json_encode(['two_factor_code' => $code]), '', $challenge];
+            self::assertEqualsCanonicalizing(['200', '401'], $this->during(self::LOCK, [$second, $second]));
+            self::assertSame(2 + $done, $this->rows('user_sessions'));
+        }
+    }
+
+    public function testASignInWhileTwoFactorIsTurnedOnLeavesNoSessionWithoutACode(): void
+    {
+        $code = (new TotpService())->codeAt($this->startTwoFactor(), time());
+        $login = ['', 'POST', '/api/v1/auth/login', '{"email":"ada@example.test","password":"password123"}'];
+        $confirm = [$this->cookies['access_token'], 'POST', '/api/v1/me/two-factor/confirm', (string) json_encode(['two_factor_code' => $code])];
+
+        self::assertContains($this->during(self::LOCK, [$login, $confirm]), [['200', '200'], ['401', '200']]);
+        self::assertSame(1, $this->rows('user_sessions'));
+        self::assertSame(1, $this->rows('user_sessions WHERE two_factor_at IS NOT NULL'));
+    }
+
+    private function startTwoFactor(): string
+    {
+        PostgreSqlFixtures::connection()->executeStatement('UPDATE users SET password_set_by_owner = true');
+        $response = $this->jsonRequest('POST', '/api/v1/me/two-factor/start', [], $this->cookies, ['current_password' => 'password123']);
+
+        return $this->decode((string) $response->getContent())['data']['secret'];
+    }
+
+    /** @return list<string> */
+    private function confirmTwoFactor(string $secret): array
+    {
+        $response = $this->jsonRequest('POST', '/api/v1/me/two-factor/confirm', [], $this->cookies, ['two_factor_code' => (new TotpService())->codeAt($secret, time())]);
+
+        return $this->decode((string) $response->getContent())['data']['recovery_codes'];
     }
 
     private function session(): string
