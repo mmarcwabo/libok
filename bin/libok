@@ -5,25 +5,63 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/config/bootstrap.php';
 
+use Libok\Application\UseCases\TwoFactor\ReencryptSecretsUseCase;
+use Libok\Application\UseCases\TwoFactor\ResetTwoFactorUseCase;
 use Libok\Infrastructure\Queue\KernelWorker;
+use Libok\Infrastructure\Tenancy\OrganizationScope;
 
 $container = require dirname(__DIR__) . '/config/services.php';
 
 $command = $argv[1] ?? 'help';
-$once = in_array('--once', $argv, true);
 
-if ($command !== 'worker') {
-    fwrite(STDERR, "Usage: bin/libok worker [--once]\n");
-    exit($command === 'help' || $command === '--help' ? 0 : 1);
-}
-
-/** @var KernelWorker $worker */
-$worker = $container->get(KernelWorker::class);
-
-if ($once) {
-    $processed = $worker->runOnce();
-    fwrite(STDOUT, "Processed {$processed} job(s).\n");
+if ($command === 'worker') {
+    /** @var KernelWorker $worker */
+    $worker = $container->get(KernelWorker::class);
+    if (in_array('--once', $argv, true)) {
+        $processed = $worker->runOnce();
+        fwrite(STDOUT, "Processed {$processed} job(s).\n");
+        exit(0);
+    }
+    $worker->work();
     exit(0);
 }
 
-$worker->work();
+try {
+    if ($command === 'two-factor:reset' && ($argv[2] ?? '') !== '') {
+        $done = $container->get(OrganizationScope::class)->run(
+            null,
+            static fn (): bool => $container->get(ResetTwoFactorUseCase::class)->execute($argv[2]),
+        );
+        fwrite($done ? STDOUT : STDERR, $done
+            ? "Two-factor sign-in is off for this account, and its sessions are ended.\n"
+            : "No account with this email has two-factor sign-in.\n");
+        exit($done ? 0 : 1);
+    }
+
+    if ($command === 'secrets:reencrypt') {
+        $result = $container->get(OrganizationScope::class)->run(
+            null,
+            static fn (): array => $container->get(ReencryptSecretsUseCase::class)->execute(),
+        );
+        fwrite(STDOUT, "Encrypted again with the current key: {$result['changed']}.\n");
+        if ($result['unreadable'] > 0) {
+            fwrite(STDERR, "Cannot be read with any key: {$result['unreadable']}. Keep the previous keys.\n");
+            exit(1);
+        }
+        exit(0);
+    }
+} catch (Throwable $error) {
+    fwrite(STDERR, 'Failed: ' . $error->getMessage() . "\n");
+    exit(1);
+}
+
+fwrite(STDERR, <<<'TEXT'
+    Usage: bin/libok <command>
+
+      worker [--once]           Publish events and send mail.
+      two-factor:reset <email>  For someone who lost their phone and their recovery codes.
+                                Check first that it is really them.
+      secrets:reencrypt         After a change of APP_ENCRYPTION_KEY.
+
+    TEXT);
+exit(in_array($command, ['help', '--help'], true) ? 0 : 1);

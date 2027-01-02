@@ -35,6 +35,7 @@ final class AccountController extends BaseController
             'organization_role' => $membership->getRole()->value,
             'organization_role_id' => $membership->getRoleId(),
             'default' => $membership->isDefault(),
+            'two_factor_required' => $membership->getOrganization()->requiresTwoFactor(),
         ], $memberships));
     }
 

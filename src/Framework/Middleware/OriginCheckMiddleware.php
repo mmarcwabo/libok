@@ -47,7 +47,7 @@ final class OriginCheckMiddleware implements MiddlewareInterface
 
     private function carriesSession(Request $request): bool
     {
-        foreach (['access_token', 'refresh_token', (string) session_name()] as $name) {
+        foreach (['access_token', 'refresh_token', 'two_factor', (string) session_name()] as $name) {
             if ($request->cookies->has($name)) {
                 return true;
             }

@@ -267,11 +267,34 @@ paths:
         "200":
           description: Session started
         "401":
-          description: Invalid credentials
+          description: Invalid credentials, or the password was right and a code is needed (auth.two_factor_required)
         "403":
           description: Right password, but the email is not confirmed yet (auth.email_not_confirmed)
         "429":
           description: Rate limited, or sign-in for this email is paused after 10 failures (auth.sign_in_paused). See Retry-After
+  /auth/two-factor:
+    post:
+      summary: Second step of a sign-in, with the cookie set by the first
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [two_factor_code]
+              properties:
+                two_factor_code:
+                  type: string
+      responses:
+        "200":
+          description: Session started
+        "401":
+          description: Wrong or used code (auth.wrong_two_factor_code), or start again (auth.two_factor_expired)
+        "429":
+          description: 5 wrong codes within 15 minutes (auth.two_factor_paused), or rate limited. See Retry-After
+        "503":
+          description: Codes cannot be checked. Recovery codes still work (auth.two_factor_unavailable)
   /auth/refresh:
     post:
       summary: Rotate refresh cookie and issue a new access cookie
@@ -509,12 +532,128 @@ paths:
           description: Missing or expired access cookie
         "404":
           description: Unknown, or of someone else
+  /me/two-factor:
+    get:
+      summary: Whether two-factor sign-in is on
+      responses:
+        "200":
+          description: State, and how many recovery codes are left
+        "401":
+          description: Missing or expired access cookie
+  /me/two-factor/start:
+    post:
+      summary: Get the secret for an authenticator app
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password]
+              properties:
+                current_password:
+                  type: string
+      responses:
+        "200":
+          description: otpauth_uri for a QR code, and the secret
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Wrong password (account.wrong_password), or a password not chosen by its owner (account.own_password_required)
+        "409":
+          description: Already on
+        "429":
+          description: Rate limited
+        "503":
+          description: APP_ENCRYPTION_KEY is not set (auth.two_factor_unavailable)
+  /me/two-factor/confirm:
+    post:
+      summary: Turn it on with the first code. Other sessions end
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [two_factor_code]
+              properties:
+                two_factor_code:
+                  type: string
+      responses:
+        "200":
+          description: 8 recovery codes, shown once
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Wrong code (account.wrong_two_factor_code)
+        "409":
+          description: Nothing waits for a code
+        "429":
+          description: Rate limited
+        "503":
+          description: Codes cannot be checked. Recovery codes still work where one is accepted (auth.two_factor_unavailable)
+  /me/two-factor/off:
+    post:
+      summary: Turn it off. Other sessions end
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, two_factor_code]
+              properties:
+                current_password:
+                  type: string
+                two_factor_code:
+                  type: string
+      responses:
+        "200":
+          description: Off
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Wrong password or code
+        "409":
+          description: Already off
+        "429":
+          description: 5 wrong codes within 15 minutes (auth.two_factor_paused), or rate limited. See Retry-After
+        "503":
+          description: Codes cannot be checked. Recovery codes still work where one is accepted (auth.two_factor_unavailable)
+  /me/two-factor/recovery-codes:
+    post:
+      summary: Replace the recovery codes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, two_factor_code]
+              properties:
+                current_password:
+                  type: string
+                two_factor_code:
+                  type: string
+      responses:
+        "200":
+          description: 8 new codes, shown once
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Wrong password or code
+        "409":
+          description: Two-factor sign-in is off
+        "429":
+          description: 5 wrong codes within 15 minutes (auth.two_factor_paused), or rate limited. See Retry-After
+        "503":
+          description: Codes cannot be checked. Recovery codes still work where one is accepted (auth.two_factor_unavailable)
   /me/organizations:
     get:
       summary: Organizations the caller can name in X-Organization
       responses:
         "200":
-          description: Active memberships, with role and default
+          description: Active memberships, with role, default, and whether two-factor sign-in is required
         "401":
           description: Missing or expired access cookie
   /me/permissions:
@@ -536,6 +675,39 @@ paths:
           description: No active membership
         "404":
           description: Unknown or inactive X-Organization (platform administrator only)
+  /organization/security:
+    get:
+      summary: Security settings of the current organization
+      responses:
+        "200":
+          description: Settings
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Not an owner, or a session without a second factor (organization.two_factor_required)
+    patch:
+      summary: Require two-factor sign-in from every member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [two_factor_required]
+              properties:
+                two_factor_required:
+                  type: boolean
+      responses:
+        "200":
+          description: Settings
+        "400":
+          description: Not true or false
+        "401":
+          description: Missing or expired access cookie
+        "403":
+          description: Not an owner
+        "409":
+          description: Your own session has no second factor (organization.own_two_factor_required)
   /uploads:
     post:
       summary: Store an uploaded file

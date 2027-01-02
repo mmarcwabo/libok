@@ -19,6 +19,11 @@ final class RecordingAccountMailer implements AccountMailerInterface
         $this->links[] = ['purpose' => $purpose, 'to' => $to, 'name' => $name, 'token' => $token];
     }
 
+    public function sendTwoFactorChanged(string $to, string $name, bool $isOn): void
+    {
+        $this->notices[] = $to . ($isOn ? ' on' : ' off');
+    }
+
     public function sendEmailChanged(string $to, string $name): void
     {
         $this->notices[] = $to;

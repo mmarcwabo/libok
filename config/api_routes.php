@@ -7,7 +7,9 @@ use Libok\Framework\Controllers\Api\AccountSecurityController;
 use Libok\Framework\Controllers\Api\AuthController;
 use Libok\Framework\Controllers\Api\InvitationController;
 use Libok\Framework\Controllers\Api\ItemController;
+use Libok\Framework\Controllers\Api\OrganizationController;
 use Libok\Framework\Controllers\Api\RoleController;
+use Libok\Framework\Controllers\Api\TwoFactorController;
 use Libok\Framework\Controllers\Api\UploadController;
 use Libok\Framework\Controllers\Api\UserController;
 use Libok\Framework\Controllers\HealthController;
@@ -23,6 +25,7 @@ return static function (Router $router): void {
     $register = static function (Router $r): void {
         $r->post('/auth/register', [AuthController::class, 'register'], ['ratelimit', 'idempotency']);
         $r->post('/auth/login', [AuthController::class, 'login'], ['auth_ratelimit']);
+        $r->post('/auth/two-factor', [AuthController::class, 'twoFactor'], ['auth_ratelimit']);
         $r->post('/auth/refresh', [AuthController::class, 'refresh'], ['auth_ratelimit']);
         $r->post('/auth/logout', [AuthController::class, 'logout']);
         // For someone who cannot sign in: the link sent by email is the permission.
@@ -39,6 +42,12 @@ return static function (Router $router): void {
         $r->get('/me/sessions', [AccountSecurityController::class, 'sessions'], ['auth']);
         $r->delete('/me/sessions', [AccountSecurityController::class, 'endOtherSessions'], ['auth']);
         $r->delete('/me/sessions/{id}', [AccountSecurityController::class, 'endSession'], ['auth']);
+
+        $r->get('/me/two-factor', [TwoFactorController::class, 'show'], ['auth']);
+        $r->post('/me/two-factor/start', [TwoFactorController::class, 'start'], ['ratelimit', 'auth']);
+        $r->post('/me/two-factor/confirm', [TwoFactorController::class, 'confirm'], ['ratelimit', 'auth']);
+        $r->post('/me/two-factor/off', [TwoFactorController::class, 'turnOff'], ['ratelimit', 'auth']);
+        $r->post('/me/two-factor/recovery-codes', [TwoFactorController::class, 'renewRecoveryCodes'], ['ratelimit', 'auth']);
 
         $r->get('/me/organizations', [AccountController::class, 'organizations'], ['auth']);
 
@@ -67,6 +76,9 @@ return static function (Router $router): void {
         $r->post('/invitations/accept', [InvitationController::class, 'accept'], ['ratelimit', 'auth_optional']);
 
         $tenant = ['auth', 'tenant'];
+        $r->get('/organization/security', [OrganizationController::class, 'security'], [...$tenant, 'permission:organization.security']);
+        $r->patch('/organization/security', [OrganizationController::class, 'updateSecurity'], [...$tenant, 'permission:organization.security']);
+
         $r->post('/uploads', [UploadController::class, 'store'], [...$tenant, 'permission:files.upload', 'upload_ratelimit']);
 
         $r->get('/items', [ItemController::class, 'index'], [...$tenant, 'permission:items.read']);

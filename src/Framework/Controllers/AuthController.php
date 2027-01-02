@@ -10,6 +10,13 @@ use Libok\Application\UseCases\Auth\SignInGuard;
 use Libok\Application\UseCases\Auth\SignInPausedException;
 use Libok\Application\UseCases\LoginUserUseCase;
 use Libok\Application\UseCases\RegisterUserUseCase;
+use Libok\Application\UseCases\TwoFactor\ChallengeExpiredException;
+use Libok\Application\UseCases\TwoFactor\TwoFactorCheck;
+use Libok\Application\UseCases\TwoFactor\TwoFactorPausedException;
+use Libok\Application\UseCases\TwoFactor\TwoFactorRequiredException;
+use Libok\Application\UseCases\TwoFactor\TwoFactorSignIn;
+use Libok\Application\UseCases\TwoFactor\TwoFactorUnavailableException;
+use Libok\Application\UseCases\TwoFactor\WrongCodeException;
 use Libok\Domain\Entities\UserSession;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,6 +30,8 @@ class AuthController extends BaseController
         private readonly RegisterUserUseCase $registerUser,
         private readonly SessionService $sessions,
         private readonly SignInGuard $signIn,
+        private readonly TwoFactorSignIn $twoFactor,
+        private readonly TwoFactorCheck $twoFactorCheck,
     ) {
     }
 
@@ -42,10 +51,14 @@ class AuthController extends BaseController
 
             return $user === null || $user->isEmailConfirmationPending()
                 ? null
-                : $this->sessions->open($user, $request->getClientIp(), (string) $request->headers->get('User-Agent', ''));
+                : $this->twoFactor->open($user, $request->getClientIp(), (string) $request->headers->get('User-Agent', ''));
         };
         try {
             $session = $this->entityManager->getConnection()->transactional($open);
+        } catch (TwoFactorRequiredException $e) {
+            $_SESSION['two_factor'] = $e->challenge;
+
+            return $this->render('auth/two-factor');
         } catch (SignInPausedException $e) {
             if ($e->justStarted) {
                 $this->entityManager->getConnection()->transactional(fn () => $this->signIn->record(
@@ -54,22 +67,43 @@ class AuthController extends BaseController
                     (string) $request->headers->get('User-Agent', ''),
                 ));
             }
-            $response = $this->render('auth/login', ['error' => $e->getMessage()])->setStatusCode(429);
-            $response->headers->set('Retry-After', (string) $e->retryAfter);
 
-            return $response;
-        }
-        if ($session !== null) {
-            // Someone else may know the id used before.
-            session_regenerate_id(true);
-            $_SESSION['user_id'] = $session->getUser()->getId();
-            $_SESSION['user_name'] = $session->getUser()->getName();
-            $_SESSION['session_id'] = $session->getId();
-
-            return new RedirectResponse('/users');
+            return $this->retryLater('auth/login', $e->getMessage(), $e->retryAfter);
         }
 
-        return $this->render('auth/login', ['error' => 'Invalid credentials, or email not confirmed yet']);
+        return $session !== null
+            ? $this->signedIn($session)
+            : $this->render('auth/login', ['error' => 'Invalid credentials, or email not confirmed yet']);
+    }
+
+    public function twoFactor(Request $request): Response
+    {
+        $challenge = $_SESSION['two_factor'] ?? null;
+        $code = $request->request->all()['two_factor_code'] ?? '';
+        $ip = $request->getClientIp();
+        $userAgent = (string) $request->headers->get('User-Agent', '');
+        try {
+            return $this->signedIn($this->entityManager->getConnection()->transactional(fn (): UserSession => $this->twoFactor->complete(
+                is_string($challenge) ? $challenge : '',
+                is_string($code) ? $code : '',
+                $ip,
+                $userAgent,
+            )));
+        } catch (ChallengeExpiredException $e) {
+            unset($_SESSION['two_factor']);
+
+            return $this->render('auth/login', ['error' => $e->getMessage()]);
+        } catch (WrongCodeException | TwoFactorUnavailableException $e) {
+            return $this->render('auth/two-factor', ['error' => $e->getMessage()]);
+        } catch (TwoFactorPausedException $e) {
+            if ($e->justStarted) {
+                $this->entityManager->getConnection()->transactional(
+                    fn () => $this->twoFactorCheck->recordPause($e->userId, $ip ?? 'unknown', $userAgent),
+                );
+            }
+
+            return $this->retryLater('auth/two-factor', $e->getMessage(), $e->retryAfter);
+        }
     }
 
     public function showRegistrationForm(Request $request): Response
@@ -104,5 +138,25 @@ class AuthController extends BaseController
         }
 
         return new RedirectResponse('/login');
+    }
+
+    private function signedIn(UserSession $session): Response
+    {
+        unset($_SESSION['two_factor']);
+        // Someone else may know the id used before.
+        session_regenerate_id(true);
+        $_SESSION['user_id'] = $session->getUser()->getId();
+        $_SESSION['user_name'] = $session->getUser()->getName();
+        $_SESSION['session_id'] = $session->getId();
+
+        return new RedirectResponse('/users');
+    }
+
+    private function retryLater(string $view, string $message, int $seconds): Response
+    {
+        $response = $this->render($view, ['error' => $message])->setStatusCode(429);
+        $response->headers->set('Retry-After', (string) $seconds);
+
+        return $response;
     }
 }

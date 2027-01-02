@@ -44,6 +44,11 @@ final class TenantResolutionMiddleware implements MiddlewareInterface
             return $this->forbidden('The request host conflicts with the authenticated membership.');
         }
 
+        $refusal = TwoFactorPolicy::refuseOrganization($request, $organization);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
         $this->enterOrganization($request, $organization, $membership);
 
         return $next($request);

@@ -91,6 +91,7 @@ Accounts and sessions, when coming from a version before `user_sessions`:
 - Everyone signs in again once.
 - Scripts that use the cookies must send an `Origin` header for every change.
 - Behind a reverse proxy, set `TRUSTED_PROXIES`.
+- For two-factor sign-in, set `APP_ENCRYPTION_KEY` and back it up apart from the database. Set `PLATFORM_TWO_FACTOR_REQUIRED=true` once your platform administrators use it.
 - Set `FRONTEND_URL` and `MAIL_*`, and keep a worker running: new sign-ups must confirm their email. Existing accounts need not.
 - Existing accounts must choose a password through "forgotten password" before they accept an invitation or change their email.
 - Add the three pages that receive links to your front end: see "Accounts and sessions" in [docs/KERNEL.md](docs/KERNEL.md).

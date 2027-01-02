@@ -11,6 +11,7 @@ use Libok\Application\UseCases\GetUserUseCase;
 use Libok\Application\UseCases\ListUsersUseCase;
 use Libok\Application\UseCases\UpdateUserUseCase;
 use Libok\Domain\Repositories\UserSessionRepositoryInterface;
+use Libok\Framework\Middleware\TwoFactorPolicy;
 use Libok\Infrastructure\Persistence\Repositories\DoctrineUserRepository;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -39,7 +40,10 @@ class UserController extends BaseController
             return new RedirectResponse('/login');
         }
         if (!$user->isPlatformAdministrator()) {
-            return $this->render('users/forbidden')->setStatusCode(403);
+            return $this->render('users/forbidden', ['message' => 'Only a platform administrator can manage user accounts here.'])->setStatusCode(403);
+        }
+        if (TwoFactorPolicy::platformRequires() && !$session->hasTwoFactor()) {
+            return $this->render('users/forbidden', ['message' => 'Platform administrators need two-factor sign-in. Set it up for your account, then sign in again.'])->setStatusCode(403);
         }
 
         return null;

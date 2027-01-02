@@ -31,6 +31,10 @@ class Organization
     #[ORM\Column(type: 'string', length: 253, nullable: true)]
     private ?string $host = null;
 
+    /** Members act here only in a session opened with a second factor. */
+    #[ORM\Column(name: 'two_factor_required', type: 'boolean', options: ['default' => false])]
+    private bool $twoFactorRequired = false;
+
     #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
 
@@ -114,6 +118,17 @@ class Organization
             return;
         }
         $this->host = strtolower(rtrim(trim($host), '.'));
+        $this->touch();
+    }
+
+    public function requiresTwoFactor(): bool
+    {
+        return $this->twoFactorRequired;
+    }
+
+    public function setTwoFactorRequired(bool $required): void
+    {
+        $this->twoFactorRequired = $required;
         $this->touch();
     }
 

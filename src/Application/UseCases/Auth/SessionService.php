@@ -32,12 +32,14 @@ final class SessionService
     }
 
     /**
-     * The caller holds the lock on the account.
+     * The caller holds the lock on the account. To sign someone in, use TwoFactorSignIn: it
+     * asks for the second factor first.
      */
-    public function open(User $user, ?string $ipAddress, ?string $userAgent): UserSession
+    public function open(User $user, ?string $ipAddress, ?string $userAgent, bool $twoFactor = false): UserSession
     {
         $this->sessions->deleteExpired($user->getId());
         $session = new UserSession($user, $this->expiry(), $ipAddress, $userAgent);
+        $session->setTwoFactor($twoFactor);
         $this->sessions->save($session);
 
         return $session;

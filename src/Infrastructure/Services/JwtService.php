@@ -64,6 +64,41 @@ class JwtService
         return JWT::encode($payload, $this->secret, $this->algorithm);
     }
 
+    /**
+     * Shows that the password was right. It opens nothing by itself.
+     */
+    public function issueChallenge(string $userId, string $fingerprint, int $seconds): string
+    {
+        $now = time();
+
+        return JWT::encode([
+            'iss' => $_ENV['APP_URL'] ?? 'libok',
+            'sub' => $userId,
+            'iat' => $now,
+            'exp' => $now + $seconds,
+            'type' => 'two_factor',
+            'fpr' => $fingerprint,
+        ], $this->secret, $this->algorithm);
+    }
+
+    /**
+     * @return array{user_id: string, fingerprint: string}|null null if it is not one, or expired
+     */
+    public function decodeChallenge(#[\SensitiveParameter] string $token): ?array
+    {
+        try {
+            $payload = $this->decode($token);
+        } catch (\Throwable) {
+            return null;
+        }
+        $userId = $payload['sub'] ?? null;
+        $fingerprint = $payload['fpr'] ?? null;
+
+        return ($payload['type'] ?? '') === 'two_factor' && is_string($userId) && is_string($fingerprint)
+            ? ['user_id' => $userId, 'fingerprint' => $fingerprint]
+            : null;
+    }
+
     /** @return array<string, mixed> */
     public function decode(string $token): array
     {

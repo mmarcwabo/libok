@@ -54,6 +54,10 @@ final class UserAdministrationMiddleware implements MiddlewareInterface
 
     private function asPlatformAdministrator(Request $request, callable $next): Response
     {
+        $refusal = TwoFactorPolicy::refusePlatform($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
         $access = $this->access->forPlatformAdministrator();
         $request->attributes->set('access', $access);
         $hint = trim((string) $request->headers->get('X-Organization', ''));
@@ -69,6 +73,11 @@ final class UserAdministrationMiddleware implements MiddlewareInterface
             : null;
         if (!$organization instanceof Organization || !$organization->isActive()) {
             return $this->error('Organization not found.', 404, 'http.not_found');
+        }
+
+        $refusal = TwoFactorPolicy::refuseOrganization($request, $organization);
+        if ($refusal !== null) {
+            return $refusal;
         }
 
         $this->tenantResolution->enterOrganization($request, $organization);

@@ -55,6 +55,15 @@ final class AccountMailer implements AccountMailerInterface
         ]);
     }
 
+    public function sendTwoFactorChanged(string $to, string $name, bool $isOn): void
+    {
+        $state = $isOn ? 'on' : 'off';
+        $this->send($to, $name, "Two-factor sign-in is {$state}", [
+            "Two-factor sign-in was turned {$state} for your account.",
+            'If it was not you, choose a new password and contact the support of this service at once.',
+        ]);
+    }
+
     /**
      * @param list<string> $before
      * @param list<string> $after

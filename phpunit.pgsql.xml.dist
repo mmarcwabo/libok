@@ -44,6 +44,7 @@
         <env name="DB_FIXTURE_PASSWORD" value="postgres"/>
         <env name="CORS_ORIGIN" value="http://localhost:3000" force="true"/>
         <env name="FRONTEND_URL" value="http://localhost:3000" force="true"/>
+        <env name="APP_ENCRYPTION_KEY" value="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" force="true"/>
         <env name="STORAGE_PATH" value="storage/test" force="true"/>
         <env name="PUBLIC_STORAGE_PATH" value="storage/test/public" force="true"/>
         <env name="MAX_UPLOAD_MB" value="20" force="true"/>

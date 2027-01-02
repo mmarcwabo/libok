@@ -15,6 +15,13 @@ use Libok\Application\UseCases\Auth\SessionTokenReusedException;
 use Libok\Application\UseCases\Auth\SignInGuard;
 use Libok\Application\UseCases\Auth\SignInPausedException;
 use Libok\Application\UseCases\RegisterUserUseCase;
+use Libok\Application\UseCases\TwoFactor\ChallengeExpiredException;
+use Libok\Application\UseCases\TwoFactor\TwoFactorCheck;
+use Libok\Application\UseCases\TwoFactor\TwoFactorPausedException;
+use Libok\Application\UseCases\TwoFactor\TwoFactorRequiredException;
+use Libok\Application\UseCases\TwoFactor\TwoFactorSignIn;
+use Libok\Application\UseCases\TwoFactor\TwoFactorUnavailableException;
+use Libok\Application\UseCases\TwoFactor\WrongCodeException;
 use Libok\Domain\Entities\User;
 use Libok\Domain\Repositories\UserRepositoryInterface;
 use Libok\Framework\Controllers\BaseController;
@@ -37,6 +44,7 @@ class AuthController extends BaseController
         private readonly JwtService $jwtService,
         private readonly SessionService $sessions,
         private readonly SignInGuard $signIn,
+        private readonly TwoFactorCheck $twoFactorCheck,
     ) {
         $this->isProduction = (($_ENV['APP_ENV'] ?? 'production') === 'production');
     }
@@ -66,9 +74,11 @@ class AuthController extends BaseController
                 $request->getClientIp(),
                 (string) $request->headers->get('User-Agent', ''),
             );
-            $response = $this->json(['user' => $result['user']], 200, 'Login successful.');
-            $this->setAccessTokenCookie($response, $result['access_token']);
-            $this->setRefreshTokenCookie($response, $result['refresh_token']);
+
+            return $this->signedIn($result);
+        } catch (TwoFactorRequiredException $e) {
+            $response = $this->error($e->getMessage(), 401, 'auth.two_factor_required');
+            $response->headers->set('Set-Cookie', $this->buildCookieHeader('two_factor', $e->challenge, '/api', TwoFactorSignIn::SECONDS), false);
 
             return $response;
         } catch (SignInPausedException $e) {
@@ -89,6 +99,49 @@ class AuthController extends BaseController
             return $this->error($e->getMessage(), 403, 'auth.email_not_confirmed');
         } catch (\InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 401, 'auth.invalid_credentials');
+        }
+    }
+
+    /**
+     * The second step of a sign-in, within five minutes of the first.
+     */
+    public function twoFactor(Request $request): Response
+    {
+        $code = $request->request->all()['two_factor_code'] ?? null;
+        if (!is_string($code) || $code === '') {
+            return $this->error('The code is required.', 400);
+        }
+        $challenge = $request->cookies->all()['two_factor'] ?? '';
+        $ip = $request->getClientIp();
+        $userAgent = (string) $request->headers->get('User-Agent', '');
+        try {
+            $result = $this->loginUseCase->complete(is_string($challenge) ? $challenge : '', $code, $ip, $userAgent);
+            $request->attributes->set('audit_action', 'api.auth.two_factor');
+            $request->attributes->set('auth_user_id', $result['user']['id']);
+            $response = $this->signedIn($result);
+            $this->clearTwoFactorCookie($response);
+
+            return $response;
+        } catch (ChallengeExpiredException $e) {
+            $response = $this->error($e->getMessage(), 401, 'auth.two_factor_expired');
+            $this->clearTwoFactorCookie($response);
+
+            return $response;
+        } catch (WrongCodeException $e) {
+            return $this->error($e->getMessage(), 401, 'auth.wrong_two_factor_code');
+        } catch (TwoFactorUnavailableException $e) {
+            return $this->error($e->getMessage(), 503, 'auth.two_factor_unavailable');
+        } catch (TwoFactorPausedException $e) {
+            if ($e->justStarted) {
+                $request->attributes->set(
+                    TransactionMiddleware::AFTER_REFUSAL,
+                    fn () => $this->twoFactorCheck->recordPause($e->userId, $ip ?? 'unknown', $userAgent),
+                );
+            }
+            $response = $this->error($e->getMessage(), 429, 'auth.two_factor_paused');
+            $response->headers->set('Retry-After', (string) $e->retryAfter);
+
+            return $response;
         }
     }
 
@@ -175,6 +228,18 @@ class AuthController extends BaseController
         return $this->json(['ok' => true, 'roles' => $roleNames]);
     }
 
+    /**
+     * @param array{access_token: string, refresh_token: string, user: array<string, mixed>} $result
+     */
+    private function signedIn(array $result): Response
+    {
+        $response = $this->json(['user' => $result['user']], 200, 'Login successful.');
+        $this->setAccessTokenCookie($response, $result['access_token']);
+        $this->setRefreshTokenCookie($response, $result['refresh_token']);
+
+        return $response;
+    }
+
     private function setAccessTokenCookie(Response $response, string $token): void
     {
         $ttl = (int) ($_ENV['JWT_ACCESS_TTL'] ?? 900);
@@ -201,6 +266,15 @@ class AuthController extends BaseController
         $response->headers->set(
             'Set-Cookie',
             $this->buildCookieHeader('refresh_token', '', '/api', 0) . '; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+            false
+        );
+    }
+
+    private function clearTwoFactorCookie(Response $response): void
+    {
+        $response->headers->set(
+            'Set-Cookie',
+            $this->buildCookieHeader('two_factor', '', '/api', 0) . '; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
             false
         );
     }

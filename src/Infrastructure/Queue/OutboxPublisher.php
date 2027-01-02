@@ -12,6 +12,7 @@ use Libok\Application\UseCases\Account\RequestAccountLinkUseCase;
 use Libok\Application\UseCases\Account\SendAccountLinkUseCase;
 use Libok\Application\UseCases\Invitation\InvitationMailing;
 use Libok\Application\UseCases\Invitation\SendInvitationUseCase;
+use Libok\Application\UseCases\TwoFactor\SetUpTwoFactorUseCase;
 use Libok\Domain\Entities\OutboxEvent;
 use Libok\Domain\Enums\AccountTokenPurpose;
 use Libok\Infrastructure\Tenancy\CrossOrganizationAccess;
@@ -147,6 +148,7 @@ final class OutboxPublisher
             RequestAccountLinkUseCase::EVENT => $links->toAddress(AccountTokenPurpose::from($text('purpose')), $text('email')),
             ChangeEmailUseCase::REQUESTED => $links->toNewAddress($text('token_id')),
             ChangeEmailUseCase::CHANGED => $links->noticeOfChange($text('user_id'), $text('previous_email')),
+            SetUpTwoFactorUseCase::CHANGED => $links->noticeOfTwoFactor($text('user_id'), $text('state') === 'on'),
             ConfirmEmailUseCase::CONFIRMED => $this->mailer->sendWelcomeNow($text('email'), $text('name')),
             default => $type = '',
         };

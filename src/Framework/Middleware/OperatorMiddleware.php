@@ -40,6 +40,6 @@ class OperatorMiddleware implements MiddlewareInterface
             );
         }
 
-        return $next($request);
+        return (in_array(User::ROLE_SUPER_ADMIN, $roleNames, true) ? TwoFactorPolicy::refusePlatform($request) : null) ?? $next($request);
     }
 }
